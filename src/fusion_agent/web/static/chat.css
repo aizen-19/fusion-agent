@@ -1,0 +1,41 @@
+:root { color-scheme: light dark; --bg:#f6f7f9; --fg:#1b1f24; --card:#fff; --line:#d8dde3; --accent:#1f5fbf;
+        --me:#e6efff; --bot:#f0f2f5; --err:#a31515; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#14171a; --fg:#e7eaee; --card:#1d2126; --line:#313840; --accent:#6aa3ff;
+          --me:#22364f; --bot:#262b31; --err:#ff8a8a; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg);
+       font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width:720px; margin:0 auto; padding:16px; }
+header { display:flex; justify-content:space-between; align-items:center; }
+h1 { font-size:1.25rem; margin:8px 0; }
+form, #chat { background:var(--card); border:1px solid var(--line); border-radius:10px;
+              padding:16px; margin-top:12px; }
+label { display:block; font-weight:600; margin-bottom:4px; }
+input { width:100%; padding:10px; font:inherit; color:inherit; background:var(--bg);
+        border:1px solid var(--line); border-radius:8px; }
+button { font:inherit; padding:10px 16px; border:0; border-radius:8px; cursor:pointer;
+         background:var(--accent); color:#fff; margin-top:8px; }
+button[type=button] { background:transparent; color:var(--accent);
+                      border:1px solid var(--line); }
+button:disabled { opacity:.5; cursor:default; }
+#log { min-height:240px; max-height:55vh; overflow-y:auto; display:flex;
+       flex-direction:column; gap:8px; }
+.msg { padding:10px 12px; border-radius:10px; max-width:88%; white-space:pre-wrap;
+       overflow-wrap:anywhere; }
+.me { background:var(--me); align-self:flex-end; }
+.bot { background:var(--bot); align-self:flex-start; }
+.err { color:var(--err); }
+.meta { font-size:.8rem; opacity:.7; margin-top:4px; }
+#ask { display:flex; gap:8px; flex-wrap:wrap; border:0; padding:12px 0 0; }
+#ask input { flex:1 1 220px; }
+#ask button { margin-top:0; }
+.hint { font-size:.85rem; opacity:.7; margin:8px 0 0; }
+.sr { position:absolute; left:-9999px; }
+[hidden] { display:none !important; }
+.action { border:1px solid var(--accent); }
+.action .row { display:flex; gap:8px; margin-top:8px; }
+.action button { margin-top:0; }
+#chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.chip { margin-top:0; padding:6px 12px; font-size:.85rem; border-radius:999px; }

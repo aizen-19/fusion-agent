@@ -1,0 +1,30 @@
+[project]
+name = "fusion-agent"
+version = "0.1.0"
+description = "LLM agent that answers and acts on the Fusion ERP as the signed-in student"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31",
+    "flask>=3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "mypy>=1.8", "ruff>=0.5"]
+prod = ["gunicorn>=22"]
+
+[tool.setuptools.package-data]
+"fusion_agent.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]

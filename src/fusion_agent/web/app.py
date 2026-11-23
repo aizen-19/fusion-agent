@@ -1,0 +1,203 @@
+"""The web service: one chat endpoint in front of the agent.
+
+Auth is the user's own Fusion token, sent as `Authorization: Token <key>` on
+every request, exactly as the ERP client does. The service never stores it and
+never logs it. Embedded inside the ERP front end the same endpoint works
+unchanged, because the front end already holds that token.
+"""
+from __future__ import annotations
+
+import logging
+import secrets
+import time
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, Response, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import HTTPException
+
+from fusion_agent.agent import Agent
+from fusion_agent.erp import ErpClient
+from fusion_agent.tools import ToolContext, ToolRegistry
+from fusion_agent.web.sessions import RateLimiter, SessionStore
+
+log = logging.getLogger("fusion_agent.web")
+STATIC = Path(__file__).parent / "static"
+MAX_BODY_BYTES = 16 * 1024
+MAX_MESSAGE_CHARS = 4000
+
+_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def _error(status: int, code: str, message: str, **extra: Any) -> tuple[Response, int]:
+    return jsonify({"error": code, "message": message, **extra}), status
+
+
+def _token_from(header: str) -> str:
+    scheme, _, value = header.partition(" ")
+    return value.strip() if scheme.lower() == "token" else ""
+
+
+def create_app(*, erp: ErpClient, agent: Agent, registry: ToolRegistry | None = None,
+               sessions: SessionStore | None = None,
+               limiter: RateLimiter | None = None) -> Flask:
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
+    store = sessions if sessions is not None else SessionStore()
+    rate = limiter if limiter is not None else RateLimiter()
+
+    @app.before_request
+    def tag_request() -> None:
+        g.request_id = secrets.token_hex(4)
+
+    @app.after_request
+    def harden(response: Response) -> Response:
+        response.headers["X-Request-ID"] = g.get("request_id", "-")
+        response.headers["Content-Security-Policy"] = _CSP
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/")
+    def index() -> Response:
+        return send_from_directory(STATIC, "index.html")
+
+    @app.get("/static/<path:name>")
+    def static_file(name: str) -> Response:
+        if name not in {"chat.js", "chat.css"}:
+            return Response("Not found", 404)
+        return send_from_directory(STATIC, name)
+
+    @app.get("/healthz")
+    def healthz() -> Response:
+        return jsonify({"status": "ok",
+                        "actions": bool(registry and registry.has_actions)})
+
+    @app.post("/api/chat")
+    def chat() -> tuple[Response, int] | Response:
+        token = _token_from(request.headers.get("Authorization", ""))
+        if not token:
+            return _error(401, "missing_token", "Send your Fusion token as "
+                          "'Authorization: Token <key>'.")
+        raw = request.get_json(silent=True)
+        body: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        message = body.get("message")
+        if not isinstance(message, str) or not message.strip():
+            return _error(400, "invalid_message", "Send JSON like {\"message\": \"...\"}.")
+        if len(message) > MAX_MESSAGE_CHARS:
+            return _error(413, "message_too_long", "That message is too long.")
+        session_id = body.get("session_id")
+        if session_id is not None and not isinstance(session_id, str):
+            return _error(400, "invalid_session", "session_id must be text.")
+
+        owner = store.owner_of(token)
+        wait = rate.check(owner)
+        if wait:
+            response, status = _error(429, "rate_limited",
+                                      "You're sending messages too quickly. Please wait.",
+                                      retry_after_seconds=int(wait) + 1)
+            response.headers["Retry-After"] = str(int(wait) + 1)
+            return response, status
+
+        request_id = g.request_id
+        started = time.monotonic()
+        session = store.get_or_create(session_id, owner)
+        with session.lock:  # one question at a time per conversation
+            session.pending = None  # a new message cancels any unconfirmed proposal
+            outcome = agent.respond(ToolContext(erp=erp, token=token), session.history,
+                                    message)
+            session.history = list(outcome.messages)
+            entry = (store.set_pending(session, outcome.pending)
+                     if outcome.pending is not None else None)
+        log.info("chat req=%s who=%s stopped=%s tools=%s ms=%d", request_id, owner[:8],
+                 outcome.stopped, ",".join(outcome.tools_used) or "-",
+                 int((time.monotonic() - started) * 1000))
+        reply: dict[str, Any] = {
+            "reply": outcome.reply, "session_id": session.id,
+            "tools_used": list(outcome.tools_used), "stopped": outcome.stopped,
+            "request_id": request_id}
+        if entry is not None:
+            reply["pending"] = {"id": entry.id, "summary": entry.action.summary}
+        return jsonify(reply)
+
+    def _owned_session() -> tuple[str, Any, dict[str, Any], tuple[Response, int] | None]:
+        nobody: Any = None
+        token = _token_from(request.headers.get("Authorization", ""))
+        if not token:
+            return "", nobody, {}, _error(401, "missing_token", "Send your Fusion token.")
+        raw = request.get_json(silent=True)
+        body: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        sid, action_id = body.get("session_id"), body.get("action_id")
+        if not isinstance(sid, str) or not isinstance(action_id, str):
+            return "", nobody, {}, _error(400, "invalid_request",
+                                          "Send session_id and action_id.")
+        found = store.find(sid, store.owner_of(token))
+        if found is None:
+            return "", nobody, {}, _error(404, "no_such_action",
+                                          "That request has expired. Ask again.")
+        return token, found, body, None
+
+    @app.post("/api/confirm")
+    def confirm() -> tuple[Response, int] | Response:
+        """The only road to a change in Fusion, and only a person's click gets here."""
+        token, session, body, problem = _owned_session()
+        if problem is not None:
+            return problem
+        with session.lock:
+            action = store.take_pending(session, body["action_id"])
+        if action is None:
+            return _error(404, "no_such_action",
+                          "That request has expired or was already used. Ask again.")
+        if registry is None or not registry.has_actions:
+            return _error(403, "actions_disabled", "Changes are switched off on this server.")
+        started = time.monotonic()
+        result = registry.execute_action(action.executor, ToolContext(erp=erp, token=token),
+                                         dict(action.args))
+        log.info("action req=%s who=%s name=%s ok=%s error=%s ms=%d", g.request_id,
+                 store.owner_of(token)[:8], action.executor, result.ok, result.error, int((time.monotonic() - started) * 1000))
+        if result.ok:
+            return jsonify({"ok": True, "message": "Done. Your request was submitted."})
+        unsure = result.error == "erp_unavailable"
+        message = ("Fusion didn't answer, so I can't tell whether it went through. Please check "
+                   "in Fusion before trying again." if unsure else result.message)
+        return jsonify({"ok": False, "error": result.error, "message": message})
+
+    @app.post("/api/cancel")
+    def cancel() -> tuple[Response, int] | Response:
+        _token, session, body, problem = _owned_session()
+        if problem is not None:
+            return problem
+        with session.lock:
+            store.take_pending(session, body["action_id"])
+        return jsonify({"ok": True, "message": "Cancelled. Nothing was sent."})
+
+    @app.post("/api/reset")
+    def reset() -> tuple[Response, int] | Response:
+        token = _token_from(request.headers.get("Authorization", ""))
+        if not token:
+            return _error(401, "missing_token", "Send your Fusion token.")
+        body = request.get_json(silent=True)
+        sid = body.get("session_id") if isinstance(body, dict) else None
+        if isinstance(sid, str):
+            store.drop(sid, store.owner_of(token))
+        return jsonify({"ok": True})
+
+    @app.errorhandler(413)
+    def too_big(_exc: Exception) -> tuple[Response, int]:
+        return _error(413, "message_too_long", "That request is too large.")
+
+    @app.errorhandler(HTTPException)
+    def http_problem(exc: HTTPException) -> tuple[Response, int]:
+        code = exc.code or 500
+        return _error(code, "http_error", exc.name)
+
+    @app.errorhandler(Exception)
+    def unexpected(exc: Exception) -> tuple[Response, int]:
+        # Type only: never the message or the request, which could hold the token.
+        log.error("unhandled req=%s type=%s", g.get("request_id", "-"), type(exc).__name__)
+        return _error(500, "server_error", "Something went wrong on my side.")
+
+    return app

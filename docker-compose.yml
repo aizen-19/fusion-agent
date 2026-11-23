@@ -1,0 +1,12 @@
+# Production-style run. Secrets come from a .env file next to this one (never committed).
+# Real ERP only: no ENABLE_WRITE_TOOLS, no ERP_ALLOW_INSECURE_HTTP.
+services:
+  fusion-agent:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"   # reachable only from this host; expose through an HTTPS proxy
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

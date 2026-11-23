@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fusion Assistant</title>
+  <link rel="stylesheet" href="/static/chat.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Fusion Assistant</h1>
+      <button id="signout" type="button" hidden>Sign out</button>
+    </header>
+
+    <form id="signin" autocomplete="off">
+      <p>Paste your Fusion token. It stays in this tab's memory only and is sent with each
+      question so the assistant can read <strong>your own</strong> data.</p>
+      <label for="token">Fusion token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" required>
+      <button type="submit">Start</button>
+    </form>
+
+    <section id="chat" hidden>
+      <div id="log" role="log" aria-live="polite"></div>
+      <div id="chips" aria-label="Example questions"></div>
+      <form id="ask" autocomplete="off">
+        <label for="q" class="sr">Your question</label>
+        <input id="q" type="text" maxlength="2000"
+               placeholder="e.g. How many credits have I earned?" required>
+        <button id="send" type="submit">Send</button>
+        <button id="new" type="button">New chat</button>
+      </form>
+      <p class="hint" id="hint">Read-only. The assistant can't change anything or look up other people.</p>
+    </section>
+  </main>
+  <script src="/static/chat.js"></script>
+</body>
+</html>
