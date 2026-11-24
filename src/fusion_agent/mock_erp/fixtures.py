@@ -53,9 +53,16 @@ BOB = {
     ],
 }
 
+# An M.Tech student: the ERP blocks PG/PhD from the request-status and pre-registration pages.
+CARA = {
+    "programme_category": "PG",
+    "semesters": [semester(1, _plain("XC1", [4, 4, 4, 4])), semester(2, _plain("XC2", [4, 4, 4]))],
+}
+
 PROFILES: dict[str, dict[str, Any] | None] = {
     "token-alice": ALICE,
     "token-bob": BOB,
+    "token-pg": CARA,
     "token-staff": None,  # a signed-in user with no student record
 }
 
@@ -73,6 +80,12 @@ IDENTITIES: dict[str, dict[str, Any]] = {
         "name": "Bob Example", "roll_no": "20XB002", "designation_info": [],
         "last_selected_role": "student", "user_type": "student",
         "department": "ECE", "semester_no": 3, "programme_type": "UG", "unread": 0,
+        "about_me": "",
+    },
+    "token-pg": {
+        "name": "Cara Example", "roll_no": "24XC003", "designation_info": [],
+        "last_selected_role": "student", "user_type": "student",
+        "department": "CSE", "semester_no": 3, "programme_type": "PG", "unread": 0,
         "about_me": "",
     },
     "token-staff": {
@@ -95,10 +108,11 @@ RESULT_ROWS: dict[str, dict[int, tuple[str, float, float, float, float] | None]]
         4: ("Even Semester", 0.0, 0.0, 23, 80),   # not announced
     },
     "token-bob": {1: ("Odd Semester", 0.0, 0.0, 10, 10), 2: ("Even Semester", 0.0, 0.0, 11, 21)},
+    "token-pg": {1: ("Odd Semester", 8.0, 8.0, 16, 16), 2: ("Even Semester", 8.5, 8.21, 12, 28)},
     "token-staff": {},
 }
 RESULT_ANNOUNCED: dict[str, set[int]] = {"token-alice": {1, 2, 3}, "token-bob": set(),
-                                         "token-staff": set()}
+                                         "token-pg": {1, 2}, "token-staff": set()}
 
 # Drop requests received by the mock. Tests read and clear this.
 SUBMITTED_DROPS: list[dict[str, Any]] = []

@@ -135,6 +135,7 @@ GET_ACADEMIC_CALENDAR = Tool(
 
 GET_DROP_REQUESTS = Tool(
     name="get_my_drop_requests",
+    ug_only=True,
     description=(
         "Get the status of the signed-in student's own course DROP requests for the current "
         "semester (course, status such as pending, approved or rejected, when made and "
@@ -146,6 +147,7 @@ GET_DROP_REQUESTS = Tool(
 
 GET_ADD_REQUESTS = Tool(
     name="get_my_add_requests",
+    ug_only=True,
     description=(
         "Get the status of the signed-in student's own ADD-course requests for the current "
         "semester (course, status such as pending, approved or rejected, when made and "
@@ -157,6 +159,7 @@ GET_ADD_REQUESTS = Tool(
 
 GET_REPLACEMENT_REQUESTS = Tool(
     name="get_my_replacement_requests",
+    ug_only=True,
     description=(
         "Get the status of the signed-in student's own course REPLACEMENT requests for the "
         "current semester (old course, new course, status, when made). Takes no arguments."),

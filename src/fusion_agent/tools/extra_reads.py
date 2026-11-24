@@ -73,6 +73,7 @@ def _semesters(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 
 GET_SWAYAM_REQUESTS = Tool(
     name="get_my_swayam_requests",
+    ug_only=True,
     description=("Get the status of the signed-in student's own Swayam course requests for the "
                  "current semester (type, old and new course, slot, status, dates). Takes no "
                  "arguments."),

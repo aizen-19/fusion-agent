@@ -109,8 +109,12 @@ def _target(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 # ---- graduation outlook ------------------------------------------------------------------
 
 def _soft(ctx: ToolContext, tool: Tool) -> dict[str, Any] | None:
-    """Run an optional lookup; a failure leaves a gap, never a wrong figure."""
-    result = tool.handler(ctx, {})
+    """Run an optional lookup; a failure leaves a gap, never a wrong figure.
+
+    Goes through `Tool.run`, which turns every Fusion refusal (400, 403, 404, 5xx) into a
+    plain failed result. Calling the handler directly let one refused optional lookup,
+    such as pre-registration for a PG/PhD student, end the whole answer."""
+    result = tool.run(ctx, {})
     return result.data if result.ok and result.data else None
 
 

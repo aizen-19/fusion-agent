@@ -1,5 +1,13 @@
 # fusion-agent
 
+> **PROTOTYPE. DO NOT DEPLOY FOR STUDENTS, AND NEVER PASTE YOUR FUSION TOKEN INTO IT.**
+> A security review (23 Nov 2026, commit `0a30066`) found that this standalone design makes
+> students hand a full-power Fusion login token to a separate service, and sends student data to
+> an outside language model. Neither can be fixed inside this code. Test it only against the
+> mock ERP and invented students. The route to a safe version is in
+> [Fusion integration design](docs/FUSION_INTEGRATION_DESIGN.md); progress on each finding is in
+> [Review findings](docs/REVIEW_FINDINGS.md).
+
 An AI assistant for the Fusion ERP (PDPM IIITDM Jabalpur). A student asks a question in plain
 English; the assistant looks the answer up by calling Fusion's own HTTP API **as that student**,
 with the student's own token. Fusion's existing access rules therefore apply to everything the
@@ -9,7 +17,7 @@ It is a standalone Python/Flask service that uses Google Gemini as the language 
 with a web chat page, a terminal chat, a mock ERP for safe testing, an evaluation harness and a
 full set of tests.
 
-Docs: [Threat model](docs/THREAT_MODEL.md) · [Runbook](docs/RUNBOOK.md) · [Demo script and questions for the professor](docs/DEMO_SCRIPT.md)
+Docs: [Fusion integration design](docs/FUSION_INTEGRATION_DESIGN.md) · [Review findings](docs/REVIEW_FINDINGS.md) · [Threat model](docs/THREAT_MODEL.md) · [Runbook](docs/RUNBOOK.md) · [Demo script and questions for the professor](docs/DEMO_SCRIPT.md)
 
 ## What it can do
 

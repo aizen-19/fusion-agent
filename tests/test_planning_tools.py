@@ -127,3 +127,31 @@ def test_deadline_days_must_be_a_sane_whole_number(ctx_for, days) -> None:
 def test_deadline_outage_and_role(ctx_for) -> None:
     assert GET_UPCOMING_DEADLINES.run(ctx_for("token-down"), {}).error == "erp_unavailable"
     assert GET_UPCOMING_DEADLINES.run(ctx_for("token-staff"), {}).error == "not_permitted"
+
+
+# ---- review finding 13: a refused optional lookup must not end the whole answer -----------
+
+def test_outlook_for_a_pg_student_answers_despite_blocked_lookups(ctx_for) -> None:
+    # The ERP blocks pre-registration for PG/PhD (403). That part is optional.
+    result = GET_GRADUATION_OUTLOOK.run(ctx_today(ctx_for, "token-pg"), {})
+    assert result.ok and result.data is not None
+    assert result.data["programme_category"] == "PG"
+    assert "pre_registration_done" not in result.data       # skipped, not invented
+    assert "semester-by-semester split" in result.data["note"]
+
+
+@pytest.mark.parametrize("failure", ["ErpForbidden", "ErpRejected", "ErpNotFound",
+                                     "ErpUnavailable", "ErpBadResponse"])
+def test_every_kind_of_optional_failure_is_skipped(ctx_for, failure) -> None:
+    from fusion_agent import erp
+    from fusion_agent.tools.base import Tool, ToolResult
+    from fusion_agent.tools.planning import _soft
+
+    exc = getattr(erp, failure)
+    broken = Tool(name="x", description="x", input_schema={"type": "object", "properties": {}},
+                  handler=lambda c, a: (_ for _ in ()).throw(
+                      exc("nope") if failure == "ErpRejected" else exc()))
+    assert _soft(ctx_for("token-alice"), broken) is None
+    ok = Tool(name="y", description="y", input_schema={"type": "object", "properties": {}},
+              handler=lambda c, a: ToolResult.success({"a": 1}))
+    assert _soft(ctx_for("token-alice"), ok) == {"a": 1}

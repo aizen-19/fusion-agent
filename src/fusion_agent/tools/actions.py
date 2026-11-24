@@ -97,6 +97,7 @@ def _submit_drop(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 
 PROPOSE_DROP = Tool(
     name="propose_course_drop",
+    ug_only=True,
     description=(
         "Prepare a request to DROP one of the signed-in student's registered courses. This "
         "does NOT submit anything: it shows the student a summary with a Confirm button, and "

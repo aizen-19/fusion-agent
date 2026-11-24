@@ -75,7 +75,9 @@ def _cgpa(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
         })
     return ToolResult.failure(
         "no_published_results",
-        "There are no published results for your account yet, so there is no CGPA to show.")
+        "Fusion has no published results for your account yet, so there is no CGPA to show. "
+        "It only shows results the Academic Section has published, so grades you already "
+        "know about may not appear here yet.")
 
 
 def _history(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
@@ -98,7 +100,9 @@ def _history(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
     if not rows:
         return ToolResult.failure(
             "no_published_results",
-            "There are no published results for your account yet, so there is no SPI to show.")
+            "Fusion has no published results for your account yet, so there is no SPI to show. "
+            "It only shows results the Academic Section has published, so grades you already "
+            "know about may not appear here yet.")
     return ToolResult.success({
         "semesters": rows,
         "latest_cgpa": rows[-1]["cpi_after_this_semester"],

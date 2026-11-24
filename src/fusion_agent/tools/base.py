@@ -81,6 +81,7 @@ class Tool:
     input_schema: dict[str, Any]
     handler: Handler
     read_only: bool = True
+    ug_only: bool = False
     not_found_message: str = "That record was not found for your account."
 
     def spec(self) -> dict[str, Any]:
@@ -99,9 +100,19 @@ class Tool:
             return ToolResult.failure(
                 "session_expired", "Your Fusion session has expired. Please sign in again.")
         except ErpForbidden:
+            if self.ug_only:
+                return ToolResult.failure(
+                    "not_permitted",
+                    "Fusion only offers this to UG students, so it is not available for "
+                    "your account.")
             return ToolResult.failure(
                 "not_permitted", "Your role does not have access to this in Fusion.")
         except ErpRejected as exc:
+            if self.read_only:
+                # Fusion's own wording is for its own pages; do not pass it to students.
+                return ToolResult.failure(
+                    "rejected", "Fusion could not provide this for your account right now. "
+                    "It may not apply to your enrolment status.")
             return ToolResult.failure(
                 "rejected", clean_text(exc.message, 200) or "Fusion refused that request.")
         except ErpNotFound:
