@@ -4,9 +4,10 @@
 
 | Name | Default | Meaning |
 |---|---|---|
-| `ERP_BASE_URL` | required | Origin only, https, e.g. `https://fusion.iiitdmj.ac.in` |
+| `ERP_BASE_URL` | required | Origin only. Local mock by default (`http://127.0.0.1:8001`); the production Fusion host is refused |
 | `ERP_ALLOW_INSECURE_HTTP` | 0 | 1 only for the local mock |
 | `ERP_TIMEOUT_SECONDS` / `ERP_MAX_RETRIES` / `ERP_MAX_RESPONSE_BYTES` | 10 / 2 / 1000000 | ERP call limits |
+| `LLM_PROVIDER` | optional | `gemini` (default) or `openai_compat` for a local server (then set `LLM_BASE_URL`, `LLM_MODEL`, optional `LLM_API_KEY`) |
 | `GEMINI_API_KEY` | required | Google AI Studio key. Never commit or paste it anywhere |
 | `GEMINI_MODEL` | `gemini-flash-lite-latest` | First model tried |
 | `GEMINI_FALLBACK_MODELS` | empty | Comma-separated, tried in order on overload |

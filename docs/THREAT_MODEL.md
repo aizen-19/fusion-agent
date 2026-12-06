@@ -60,11 +60,6 @@ no extra access of its own.
    call before the user hears "sign in again".
 7. **Prompt injection is reduced, not eliminated.** The structural defences (read-only tools,
    no ids, human confirmation) matter more than the text filter.
-8. **Not yet run live:** the web page with Gemini against the real ERP end to end under load;
-   the Dockerfile has not been built.
-
-## Finding in the existing ERP (for its maintainers)
-
-`GET /api/profile/<username>/` (`globals/api/views.py`, `profile`) looks like it returns any
-user's profile to any signed-in user. Read from source only; not tested on the live site.
-The agent never builds that URL.
+8. **Not run at scale:** the web page with Gemini under load; the Dockerfile has not been built.
+9. **Production is out of scope.** The settings refuse the production Fusion host; see
+   `docs/DECISION.md`.

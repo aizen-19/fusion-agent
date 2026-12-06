@@ -51,6 +51,4 @@
    `stu/drop-course/`, which makes a pending request for the Academic Section to approve).
    The agent demonstrates confirm-before-act on the mock only. May it be used for real, and
    under what conditions? Leave, mess and placement are separate services I did not touch.
-5. **Possible security issue.** `GET /api/profile/<username>/` looks like it returns any
-   user's profile to any signed-in user. Who should receive that report? (Source reading only.)
-6. **Which tasks matter most** to students: results, fee/registration status, certificates, notices?
+5. **Which tasks matter most** to students: results, fee/registration status, certificates, notices?

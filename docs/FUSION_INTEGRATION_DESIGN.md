@@ -1,6 +1,7 @@
 # Fusion integration design (proposal for review)
 
-Status: **proposal**, written from reading Fusion's source, not from running inside the Fusion
+Status: **not going ahead** (reviewer's conclusion, 6 Dec 2026; see `DECISION.md`). Kept as a record
+in case the institute ever reopens the question. It was a proposal, written from reading Fusion's source, not from running inside the Fusion
 backend. The Fusion maintainers must confirm that it fits their structure before anyone builds it.
 
 ## Goal

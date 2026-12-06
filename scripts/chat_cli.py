@@ -1,14 +1,10 @@
-"""Chat with the agent in a terminal, as yourself, against the real Fusion ERP.
+"""Chat with the agent in a terminal, against the local mock ERP (invented students).
 
-Run on your own machine (campus network), from the project folder:
+Start the mock in one terminal:   python -m fusion_agent.mock_erp.app
+Then, from the project folder:    python scripts/chat_cli.py
 
-    python scripts/chat_cli.py
-
-Needs a .env file (copy .env.example) with ERP_BASE_URL and GEMINI_API_KEY.
-You are asked for your Fusion token with a hidden prompt; it is kept in memory
-only and never printed or logged. All tools are read-only.
-
-Get the token the same way as for smoke_live.py. Log out of Fusion afterwards.
+Needs a .env file (copy .env.example) with GEMINI_API_KEY. When asked for a token, enter
+a mock one such as token-alice. The production Fusion server is refused by the settings.
 """
 from __future__ import annotations
 

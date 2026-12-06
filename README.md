@@ -1,12 +1,10 @@
 # fusion-agent
 
-> **PROTOTYPE. DO NOT DEPLOY FOR STUDENTS, AND NEVER PASTE YOUR FUSION TOKEN INTO IT.**
-> A security review (23 Nov 2026, commit `0a30066`) found that this standalone design makes
-> students hand a full-power Fusion login token to a separate service, and sends student data to
-> an outside language model. Neither can be fixed inside this code. Test it only against the
-> mock ERP and invented students. The route to a safe version is in
-> [Fusion integration design](docs/FUSION_INTEGRATION_DESIGN.md); progress on each finding is in
-> [Review findings](docs/REVIEW_FINDINGS.md).
+> **PERSONAL PROJECT. NOT FOR PRODUCTION FUSION, REAL STUDENT DATA OR REAL LOGIN TOKENS.**
+> Two security reviews (23 Nov and 6 Dec 2026) advise against deploying or integrating it. The
+> settings refuse the production Fusion server. Run it only against the mock ERP and invented
+> students. See [Decision](docs/DECISION.md), [Review findings](docs/REVIEW_FINDINGS.md) and the
+> [integration design](docs/FUSION_INTEGRATION_DESIGN.md), kept as a record of the redesign.
 
 An AI assistant for the Fusion ERP (PDPM IIITDM Jabalpur). A student asks a question in plain
 English; the assistant looks the answer up by calling Fusion's own HTTP API **as that student**,
@@ -17,11 +15,12 @@ It is a standalone Python/Flask service that uses Google Gemini as the language 
 with a web chat page, a terminal chat, a mock ERP for safe testing, an evaluation harness and a
 full set of tests.
 
-Docs: [Fusion integration design](docs/FUSION_INTEGRATION_DESIGN.md) · [Review findings](docs/REVIEW_FINDINGS.md) · [Threat model](docs/THREAT_MODEL.md) · [Runbook](docs/RUNBOOK.md) · [Demo script and questions for the professor](docs/DEMO_SCRIPT.md)
+Docs: [Decision](docs/DECISION.md) · [Fusion integration design](docs/FUSION_INTEGRATION_DESIGN.md) · [Review findings](docs/REVIEW_FINDINGS.md) · [Threat model](docs/THREAT_MODEL.md) · [Runbook](docs/RUNBOOK.md) · [Demo script and questions for the professor](docs/DEMO_SCRIPT.md)
 
 ## What it can do
 
-**18 read-only tools**, all checked against the live Fusion with a real student account:
+**18 read-only tools**, built against Fusion's own API source and run only against the mock ERP
+(invented students) since the security review:
 
 | Area | Tools |
 |---|---|
@@ -53,7 +52,7 @@ registered for in semester 6?", "What are my drop requests?", "What SPI do I nee
 | Sessions and rate limit | `src/fusion_agent/web/sessions.py` | History kept on the server, tied to a keyed hash of the token; 20 requests per minute per user |
 | Mock ERP | `src/fusion_agent/mock_erp/` | Invented students and fault-injection tokens |
 | Evaluation harness | `src/fusion_agent/evaluation/`, `scripts/run_eval.py` | 38 tool cases and 15 question cases scored against the mock ERP |
-| Scripts | `scripts/` | `chat_cli.py`, `smoke_live.py`, `run_eval.py`, `list_models.py`, `ping_model.py` |
+| Scripts | `scripts/` | `chat_cli.py`, `run_eval.py`, `list_models.py`, `ping_model.py` |
 | Deployment files | `Dockerfile`, `docker-compose.yml` | Written but not yet built or tested |
 
 ## Design rules (enforced in code and tests)
@@ -99,16 +98,16 @@ Mock tokens: `token-alice` (typical student), `token-bob` (no published results)
 
 ## Run the web chat
 
-1. Copy `.env.example` to `.env`. Set `ERP_BASE_URL` and put your Gemini key in `GEMINI_API_KEY`.
+1. Copy `.env.example` to `.env` and put your Gemini key in `GEMINI_API_KEY`. `ERP_BASE_URL`
+   already points at the local mock.
 2. Start it:
 
 ```powershell
-python -m fusion_agent.web                 # http://127.0.0.1:8000
-python -m fusion_agent.web --mock          # real Gemini with the invented students
+python -m fusion_agent.web --mock          # http://127.0.0.1:8000, invented students
 ```
 
-3. Open the address, paste your Fusion token once, and chat. The token stays in the page's memory
-   (not storage, not the URL) and is sent as `Authorization: Token <key>` with each question.
+3. Open the address, enter a mock token such as `token-alice`, and chat. The token stays in the
+   page's memory (not storage, not the URL) and is sent as `Authorization: Token <key>`.
 
 API: `POST /api/chat {"message", "session_id"}` returns `{"reply", "session_id", "tools_used", "stopped", "request_id"}`.
 Errors: 401 no token, 400 bad body, 413 too long, 429 too fast (with `Retry-After`), 500 generic.
@@ -119,22 +118,26 @@ request body capped at 16 KB, other users cannot join a session, unexpected erro
 Shell variables override `.env`. If a setting seems ignored, check `$env:GEMINI_API_KEY` and
 `$env:GEMINI_MODEL` and remove any stale one.
 
-## Check against the real Fusion (run by you, read-only)
+## Where it may run
 
-```powershell
-$env:ERP_BASE_URL = "https://fusion.iiitdmj.ac.in"
-python scripts\smoke_live.py
-```
-
-Paste your `authToken` at the hidden prompt. It runs every read tool once against your own account
-and sends nothing that changes data. Never share or commit the token or the API key. Log out of
-Fusion afterwards.
+Only against the local mock ERP, or a sandbox copy of Fusion that holds invented students. The
+settings refuse the production Fusion server outright, and refuse any other machine unless
+`ERP_ALLOW_NON_LOCAL=1` is set. Do not use real students' data or login tokens.
 
 ## Chat in the terminal
 
 ```powershell
-python scripts\chat_cli.py
+python -m fusion_agent.mock_erp.app      # terminal 1
+python scripts\chat_cli.py               # terminal 2, token: token-alice
 ```
+
+## Use a local model instead of Gemini
+
+Set `LLM_PROVIDER=openai_compat`, `LLM_BASE_URL` and `LLM_MODEL` in `.env`. Any server that speaks
+the OpenAI chat API works, including Ollama (`http://127.0.0.1:11434/v1`) and vLLM. No data
+leaves your computer, and `GEMINI_API_KEY` is not needed. Plain `http` is accepted only for this
+computer; any other server must use `https`. Pick a model that supports tool calling, then run
+`python scripts\run_eval.py --llm` and compare its score with Gemini's before relying on it.
 
 ## Scoring the assistant
 
@@ -153,19 +156,10 @@ invented mock students. Add a case in `src/fusion_agent/evaluation/cases.py`.
 - Student-only features are refused by Fusion for staff and for PG/PhD accounts; the assistant reports that plainly.
 - The course-drop endpoint creates a pending request that the Academic Section approves.
 - The pre-registration list shows ranked preferences; the college assigns one course per slot.
-- Fusion resolves to a private campus address, so the service must run where it can reach it.
 
 ## What is not verified
 
 - The course-drop write has only been run against the mock.
 - The 15 question cases need a Gemini key and have not been scored here.
 - The Docker image has not been built.
-- Hosting the service off campus, and embedding it in the Fusion client, are not yet tried.
-
-## Note for the Fusion maintainers
-
-Found by reading the source (`applications/globals/api/views.py`, route `^profile/(?P<username>.+)/`);
-not tested on the live site. `GET /api/profile/<username>/` appears to return the profile of any
-username to any signed-in user. Please confirm on the deployed version whether another check
-blocks it. The assistant cannot reach it: no tool takes a username, and the profile tool only
-requests the bare `/api/profile/`.
+- Embedding it in Fusion is not planned: the security reviews advise against it.
