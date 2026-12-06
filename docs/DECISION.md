@@ -36,7 +36,7 @@ review, data approval, pilot with consent, ownership.
 
 - `Settings.from_env` refuses `fusion.iiitdmj.ac.in` with no override.
 - Any other machine is refused unless `ERP_ALLOW_NON_LOCAL=1` is set.
-- `ENABLE_WRITE_TOOLS=1` is refused unless the ERP is the local mock (unchanged).
+- The shipped build has no write tool; the course-drop demo lives in `examples/` (mock only).
 - The live check script was removed. Tests cover all of the above.
 
 ## What this project is for

@@ -39,7 +39,7 @@ no extra access of its own.
 | 10 | Model output used for XSS | Page sets text with `textContent` and builds bold/bullets from DOM nodes; strict CSP (no inline script) | `test_ui_script_never_uses_innerhtml_or_storage`, `test_pages_and_security_headers` |
 | 11 | Request redirected to another host (SSRF) | Client accepts only plain paths chosen by our code; full URLs refused; redirects not followed | `test_client.py` |
 | 12 | Flooding / cost abuse | 16 KB body cap, 2,000-char input cap, 20 requests/min per user, step and call limits per question | `test_rate_limit_...`, `test_oversized_...` |
-| 13 | Write tools reaching the real ERP by accident | `ENABLE_WRITE_TOOLS=1` refuses to start unless the ERP is the local mock | manual check in `docs/RUNBOOK.md` |
+| 13 | Write tools reaching the real ERP by accident | The shipped build has no write tool; the demo is in `examples/` and runs only against the in-process mock | `tests/test_shipped_build_is_read_only.py` |
 | 14 | Model outage or overload | Fallback models; friendly reply; no stack traces or provider text shown | `test_model_outage_is_a_friendly_answer_...` |
 
 ## Known gaps (be upfront about these)

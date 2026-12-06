@@ -75,6 +75,14 @@ Handler = Callable[[ToolContext, Mapping[str, Any]], ToolResult]
 
 
 @dataclass(frozen=True)
+class ActionExecutor:
+    """Runs a confirmed action. Never given to the model: only the confirm endpoint calls it.
+    The shipped build registers none; see examples/confirm_before_act/."""
+    name: str
+    run: Callable[[ToolContext, Mapping[str, Any]], ToolResult]
+
+
+@dataclass(frozen=True)
 class Tool:
     name: str
     description: str

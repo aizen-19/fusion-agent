@@ -34,12 +34,13 @@
     var div = document.createElement("div");
     div.className = "msg " + kind;
     render(div, text);
-    if (meta) {
+    [].concat(meta || []).forEach(function (line) {
+      if (!line) { return; }
       var m = document.createElement("div");
       m.className = "meta";
-      m.textContent = meta;
+      m.textContent = line;   // plain text only, like everything else on this page
       div.appendChild(m);
-    }
+    });
     logEl.appendChild(div);
     logEl.scrollTop = logEl.scrollHeight;
     return div;
@@ -175,7 +176,7 @@
         if (res.status === 200) {
           sessionId = res.data.session_id;
           var used = (res.data.tools_used || []).join(", ");
-          add("bot", res.data.reply, used ? "Looked up: " + used : "");
+          add("bot", res.data.reply, [used ? "Looked up: " + used : "", res.data.notice || ""]);
           if (res.data.pending) { offerAction(res.data.pending); }
         } else if (res.status === 429) {
           add("bot err", res.data.message || "Please slow down.");

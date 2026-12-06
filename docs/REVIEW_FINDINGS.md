@@ -16,7 +16,7 @@ table so that nothing is forgotten.
 | 3 | Any role's token is accepted | Critical | Not applicable | Tickets for students only; interim role check planned |
 | 4 | Teaches users to paste tokens elsewhere | High | Not applicable | Needs the design plus an announcement |
 | 5 | A leaked token works for up to 8 hours | High | Not applicable | Tickets last about a minute |
-| 6 | Write action already written | High | Open | Planned: remove from the shipped build |
+| 6 | Write action already written | High | **Fixed** | Write tool and `ENABLE_WRITE_TOOLS` removed from `src/`; demo moved to `examples/`; `test_shipped_build_is_read_only.py` |
 | 7 | Already run against production; notes disagree | High | **Fixed** | `smoke_live.py` removed; settings refuse the production host (tests); notes aligned |
 | 8 | Model can be steered by text from Fusion | Medium | Mitigated | Guard exists; cannot be reduced to zero |
 | 9 | No plan for who runs it | Medium | Not applicable | Owner, hosting, HTTPS, retention |
@@ -24,10 +24,10 @@ table so that nothing is forgotten.
 | 11 | Chat history kept on the server | Medium | Not applicable | Memory only, 30 minutes; state it and get it approved |
 | 12 | No consent step | Medium | Not applicable | Notice on the chat page; wording needs approval |
 | 13 | "Am I on track?" fails for many students | High | **Fixed** | `_soft` now goes through `Tool.run`; tests for PG and every failure kind |
-| 14 | Can state a CGPA or deadline confidently and be wrong | Medium | Open | Planned: number check and source line |
+| 14 | Can state a CGPA or deadline confidently and be wrong | Medium | **Fixed** (reduced) | `agent/verify.py` checks every figure in a reply against this conversation's tool results; unmatched figures and a "from your Fusion record" line are shown under the reply. Small whole numbers (0 to 9) are not checked. |
 | 15 | Raw backend messages reach students | Low | **Fixed** | Read tools show a plain message; actions still show Fusion's reason |
 | 16 | Misleading message for PG and PhD students | Low | **Fixed** | "Fusion only offers this to UG students" |
-| 17 | Graduation maths assumes 8 semesters | Low | Open | Needs a reliable programme field; warning planned |
+| 17 | Graduation maths assumes 8 semesters | Low | **Fixed** (reduced) | Fusion gives no programme length, so cases that look wrong (past semester 8, credits left in semester 8, a very high load) give a warning instead of confident maths; the assumption is always stated |
 | 18 | PhD students with unannounced results get "no results" | Low | **Fixed** | Message now explains that only published results show |
 | 19 | Depends on 16 internal Fusion endpoints | Medium | Open | Planned: contract test; integration reduces drift |
 | 20 | Relies on calendar event names | Low | Open | Planned: match by meaning, not exact name |

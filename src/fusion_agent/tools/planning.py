@@ -142,6 +142,39 @@ def _upcoming(ctx: ToolContext, today: date, days: int) -> list[dict[str, Any]]:
     return out[:MAX_EVENTS]
 
 
+HIGH_CREDITS_PER_SEMESTER = 30  # only a prompt to double-check the programme length
+
+
+def _split(current_sem: int, remaining: float, credits_now: float) -> dict[str, Any]:
+    """Credits per remaining semester, assuming UG_SEMESTERS. Fusion gives no programme length,
+    so cases where that assumption looks wrong come back as warnings, not as confident maths."""
+    after = max(remaining - credits_now, 0.0)
+    warnings: list[str] = []
+    out: dict[str, Any] = {"credits_still_needed_after_current_semester": after}
+    if current_sem > UG_SEMESTERS:
+        out["warnings"] = [(
+            f"Fusion shows semester {current_sem}, past the standard {UG_SEMESTERS}, so how many "
+            "semesters are left cannot be worked out here. The Academic Section can say.")]
+        return out
+    left = UG_SEMESTERS - current_sem
+    out["semesters_after_current"] = left
+    if left > 0:
+        average = math.ceil(after / left)
+        out["average_credits_per_remaining_semester"] = average
+        if average > HIGH_CREDITS_PER_SEMESTER:
+            warnings.append(f"{average} credits a semester is a lot. Your programme may be longer "
+                            f"than {UG_SEMESTERS} semesters (for example a dual degree), so check.")
+    elif after > 0:
+        warnings.append(f"Credits are still needed after semester {UG_SEMESTERS}, which is the "
+                        "last on the standard plan. Check with the Academic Section.")
+    out["assumption"] = (f"The programme is {UG_SEMESTERS} semesters and this semester's "
+                         "registered credits will be passed. A dual degree or an extension "
+                         "changes this.")
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
 def _outlook(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
     summary = GET_CREDIT_SUMMARY.handler(ctx, {})
     if not summary.ok or summary.data is None:
@@ -166,16 +199,8 @@ def _outlook(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
     remaining = _number(degree.get("remaining")) if isinstance(degree, dict) else None
     if (data["programme_category"] == "UG" and isinstance(current_sem, int)
             and not isinstance(current_sem, bool) and remaining is not None):
-        left = max(UG_SEMESTERS - current_sem, 0)
         credits_now = float(in_progress) if isinstance(in_progress, int) else 0.0
-        after = max(remaining - credits_now, 0.0)
-        data["semesters_after_current"] = left
-        data["credits_still_needed_after_current_semester"] = after
-        if left > 0:
-            data["average_credits_per_remaining_semester"] = math.ceil(after / left)
-        data["assumption"] = (f"The programme is {UG_SEMESTERS} semesters and this semester's "
-                              "registered credits will be passed. A dual degree or an extension "
-                              "changes this.")
+        data.update(_split(current_sem, remaining, credits_now))
     else:
         data["note"] = "A semester-by-semester split is only worked out for UG students."
     try:

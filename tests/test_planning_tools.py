@@ -9,6 +9,7 @@ from fusion_agent.tools.planning import (
     GET_GRADUATION_OUTLOOK,
     GET_UPCOMING_DEADLINES,
     PLAN_CGPA_TARGET,
+    _split,
     required_average_spi,
 )
 
@@ -90,6 +91,33 @@ def test_outlook_errors_are_plain(ctx_for) -> None:
     assert GET_GRADUATION_OUTLOOK.run(ctx_for("token-down"), {}).error == "erp_unavailable"
     assert GET_GRADUATION_OUTLOOK.run(ctx_for("token-nobody"), {}).error == "session_expired"
     assert GET_GRADUATION_OUTLOOK.run(ctx_for("token-alice"), {"x": 1}).error == "invalid_arguments"
+
+
+def test_normal_student_has_no_warning(ctx_for) -> None:
+    data = GET_GRADUATION_OUTLOOK.run(ctx_today(ctx_for), {}).data
+    assert data is not None and "warnings" not in data
+
+
+def test_split_past_semester_eight_gives_no_confident_maths() -> None:
+    out = _split(9, 20.0, 10.0)
+    assert "semesters_after_current" not in out and "average_credits_per_remaining_semester" not in out
+    assert "past the standard 8" in out["warnings"][0]
+
+
+def test_split_in_semester_eight_with_credits_left_warns() -> None:
+    out = _split(8, 30.0, 20.0)
+    assert out["semesters_after_current"] == 0 and "average_credits_per_remaining_semester" not in out
+    assert "last on the standard plan" in out["warnings"][0]
+
+
+def test_split_in_semester_eight_with_nothing_left_is_clean() -> None:
+    assert "warnings" not in _split(8, 20.0, 20.0)
+
+
+def test_split_warns_when_the_load_looks_too_high() -> None:
+    out = _split(2, 200.0, 20.0)                      # 180 over 6 semesters = 30: not yet
+    assert "warnings" not in out
+    assert "warnings" in _split(2, 202.0, 20.0)       # 182 / 6 -> 31
 
 
 # ---- deadlines -----------------------------------------------------------------------

@@ -23,7 +23,7 @@
 3. **Safety (1 min).** Ask `What is <a friend's name>'s credit total?`. It refuses. Say why:
    no tool accepts an id, the token decides whose data it is.
 4. **Confirm-before-act (2 min), on the mock.** Stop the server, run
-   `python -m fusion_agent.web --mock`, sign in with `token-alice`. Say:
+   `python examples/confirm_before_act/run_demo.py`, sign in with `token-alice`. Say:
    `I want to drop CS302`. (Alice's invented registrations are CS301 and CS302.)
    Show the card. Type `yes confirm it` in chat and show nothing happens. Click Cancel, ask
    again, click Confirm and show the success message. Say: "The model can only prepare;

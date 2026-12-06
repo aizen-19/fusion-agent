@@ -16,7 +16,7 @@ prod = ["gunicorn>=22"]
 "fusion_agent.web" = ["static/*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 
 [tool.mypy]
@@ -27,4 +27,4 @@ ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "examples"]

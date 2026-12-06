@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from fusion_agent.agent.guard import wrap_for_model
 from fusion_agent.agent.prompt import SYSTEM_PROMPT
+from fusion_agent.agent.verify import evidence_text, unverified_figures
 from fusion_agent.llm import LlmClient, LlmError, Message, ToolCall, ToolOutcome
 from fusion_agent.tools import PendingAction, ToolContext, ToolRegistry
 
@@ -35,6 +36,10 @@ class AgentOutcome:
     tools_used: tuple[str, ...]
     stopped: str  # answered | step_limit | llm_error | empty
     pending: PendingAction | None = None
+    # Figures in the reply that no tool result (or the student's own message) contains.
+    unverified: tuple[str, ...] = ()
+    # Tools that returned data. A lookup that failed is in tools_used but not here.
+    tools_ok: tuple[str, ...] = ()
 
 
 def trim_history(messages: list[Message], limit: int = MAX_HISTORY_MESSAGES) -> list[Message]:
@@ -62,6 +67,7 @@ class Agent:
         text = user_text.strip()[:MAX_USER_CHARS]
         messages = trim_history([*history, Message(role="user", text=text)])
         tools_used: list[str] = []
+        tools_ok: list[str] = []
         pending: list[PendingAction] = []
         tool_specs = self._registry.specs()
         system = f"{self._system}\nToday's date is {ctx.today().strftime('%A, %d %B %Y')} (IST)."
@@ -80,14 +86,19 @@ class Agent:
                 if not answer:
                     answer = "I couldn't put an answer together. Please try rephrasing."
                 messages.append(Message(role="assistant", text=answer, raw=turn.raw))
+                unverified = unverified_figures(
+                    answer, evidence_text(system, messages[:-1]))
+                if unverified:  # a count only: the figures themselves are student data
+                    log.warning("agent.unverified_figures count=%d", len(unverified))
                 return AgentOutcome(answer, tuple(messages), tuple(tools_used),
                                     "answered" if turn.text.strip() else "empty",
-                                    pending[-1] if pending else None)
+                                    pending[-1] if pending else None, unverified,
+                                    tuple(tools_ok))
 
             calls = turn.tool_calls[: self._max_calls]
             messages.append(Message(role="assistant", text=turn.text, tool_calls=calls,
                                     raw=turn.raw))
-            outcomes = tuple(self._run(ctx, call, tools_used, pending) for call in calls)
+            outcomes = tuple(self._run(ctx, call, tools_used, tools_ok, pending) for call in calls)
             messages.append(Message(role="tool", outcomes=outcomes))
 
         log.warning("agent.step_limit steps=%d", self._max_steps)
@@ -95,13 +106,15 @@ class Agent:
         return AgentOutcome(reply, tuple(messages), tuple(tools_used), "step_limit")
 
     def _run(self, ctx: ToolContext, call: ToolCall, tools_used: list[str],
-             pending: list[PendingAction]) -> ToolOutcome:
+             tools_ok: list[str], pending: list[PendingAction]) -> ToolOutcome:
         started = time.monotonic()
         result = self._registry.run(call.name, ctx, call.args)
         # Audit line: which tool, whether it worked, how long. Never arguments or data.
         log.info("agent.tool name=%s ok=%s error=%s ms=%d", call.name, result.ok,
                  result.error, int((time.monotonic() - started) * 1000))
         tools_used.append(call.name)
+        if result.ok:
+            tools_ok.append(call.name)
         if result.pending is not None:
             pending.append(result.pending)
         return ToolOutcome(call=call, payload=wrap_for_model(result.to_payload()))

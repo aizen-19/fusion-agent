@@ -1,5 +1,5 @@
 # Production-style run. Secrets come from a .env file next to this one (never committed).
-# Real ERP only: no ENABLE_WRITE_TOOLS, no ERP_ALLOW_INSECURE_HTTP.
+# Read-only tools only; the shipped build has no write tools.
 services:
   fusion-agent:
     build: .

@@ -167,3 +167,16 @@ def test_session_store_expires_and_bounds_memory() -> None:
         now[0] += 1
         store.get_or_create(None, owner)
     assert len(store) <= 2
+
+
+def test_notice_claims_a_fusion_record_only_when_a_lookup_worked(erp: ErpClient) -> None:
+    worked, _ = make_client(erp, _credits_then_answer())
+    ok = worked.post("/api/chat", json={"message": "credits?"}, headers=auth()).get_json()
+    assert "From your Fusion record" in ok["notice"]
+
+    ask = _credits_then_answer()[0]
+    failed, _ = make_client(erp, [ask, _say("Please sign in again.")])
+    bad = failed.post("/api/chat", json={"message": "credits?"},
+                      headers=auth("token-nobody")).get_json()
+    assert bad["tools_used"] == ["get_credit_summary"]       # it was tried...
+    assert "From your Fusion record" not in bad["notice"]    # ...but nothing was found

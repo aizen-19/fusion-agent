@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
+from examples.confirm_before_act.course_drop import demo_registry
 from flask.testing import FlaskClient
 
 from fusion_agent.agent import Agent
@@ -21,7 +22,7 @@ DROP: dict[str, Any] = {"course_code": "CS302"}
 
 
 def make(erp: ErpClient, steps: list[Step], actions: bool = False) -> FlaskClient:
-    registry = default_registry(enable_actions=actions)
+    registry = demo_registry() if actions else default_registry()
     return create_app(erp=erp, agent=Agent(ScriptedLlm(steps), registry),
                       registry=registry).test_client()
 

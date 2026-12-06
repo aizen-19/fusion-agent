@@ -4,8 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from fusion_agent.tools.account import GET_ME, GET_PROFILE_SUMMARY, GET_UNREAD_COUNT
-from fusion_agent.tools.actions import PROPOSE_DROP, SUBMIT_DROP, ActionExecutor
-from fusion_agent.tools.base import Tool, ToolContext, ToolResult
+from fusion_agent.tools.base import ActionExecutor, Tool, ToolContext, ToolResult
 from fusion_agent.tools.credits import GET_COMPLETED_COURSES, GET_CREDIT_SUMMARY
 from fusion_agent.tools.extra_reads import GET_REGISTRATION_SEMESTERS, GET_SWAYAM_REQUESTS
 from fusion_agent.tools.planning import (
@@ -63,14 +62,16 @@ class ToolRegistry:
         return tool.run(ctx, args)
 
 
-def default_registry(*, enable_actions: bool = False) -> ToolRegistry:
-    """Read-only tools, each confirmed against the ERP source. `enable_actions` adds the
-    confirm-before-act tools; only turn it on against the mock ERP."""
-    tools = [GET_CREDIT_SUMMARY, GET_COMPLETED_COURSES, GET_CGPA, GET_SPI_HISTORY, GET_REGISTERED_COURSES,
-             GET_ME, GET_PROFILE_SUMMARY, GET_UNREAD_COUNT, GET_ACADEMIC_CALENDAR,
-             GET_DROP_REQUESTS, GET_ADD_REQUESTS, GET_REPLACEMENT_REQUESTS,
-             GET_PREREGISTRATION, GET_SWAYAM_REQUESTS, GET_REGISTRATION_SEMESTERS,
-             PLAN_CGPA_TARGET, GET_GRADUATION_OUTLOOK, GET_UPCOMING_DEADLINES]
-    if enable_actions:
-        return ToolRegistry([*tools, PROPOSE_DROP], [SUBMIT_DROP])
-    return ToolRegistry(tools)
+def read_only_tools() -> list[Tool]:
+    """Every tool the shipped build offers. All of them only read."""
+    return [GET_CREDIT_SUMMARY, GET_COMPLETED_COURSES, GET_CGPA, GET_SPI_HISTORY,
+            GET_REGISTERED_COURSES, GET_ME, GET_PROFILE_SUMMARY, GET_UNREAD_COUNT,
+            GET_ACADEMIC_CALENDAR, GET_DROP_REQUESTS, GET_ADD_REQUESTS,
+            GET_REPLACEMENT_REQUESTS, GET_PREREGISTRATION, GET_SWAYAM_REQUESTS,
+            GET_REGISTRATION_SEMESTERS, PLAN_CGPA_TARGET, GET_GRADUATION_OUTLOOK,
+            GET_UPCOMING_DEADLINES]
+
+
+def default_registry() -> ToolRegistry:
+    """The read-only tools. The shipped build has no tool that changes anything in the ERP."""
+    return ToolRegistry(read_only_tools())

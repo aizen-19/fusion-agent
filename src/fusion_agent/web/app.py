@@ -17,6 +17,7 @@ from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from fusion_agent.agent import Agent
+from fusion_agent.agent.verify import notice_for
 from fusion_agent.erp import ErpClient
 from fusion_agent.tools import ToolContext, ToolRegistry
 from fusion_agent.web.sessions import RateLimiter, SessionStore
@@ -118,7 +119,8 @@ def create_app(*, erp: ErpClient, agent: Agent, registry: ToolRegistry | None = 
         reply: dict[str, Any] = {
             "reply": outcome.reply, "session_id": session.id,
             "tools_used": list(outcome.tools_used), "stopped": outcome.stopped,
-            "request_id": request_id}
+            "request_id": request_id,
+            "notice": notice_for(outcome.tools_ok, outcome.unverified)}
         if entry is not None:
             reply["pending"] = {"id": entry.id, "summary": entry.action.summary}
         return jsonify(reply)

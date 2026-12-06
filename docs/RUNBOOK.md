@@ -14,7 +14,7 @@
 | `LLM_TIMEOUT_SECONDS` | 30 | Per model call |
 | `WEB_HOST` / `WEB_PORT` | 127.0.0.1 / 8000 | Where it listens |
 | `LOG_LEVEL` | INFO | |
-| `ENABLE_WRITE_TOOLS` | 0 | Demo course-drop flow (mock only). Refused unless `ERP_ALLOW_INSECURE_HTTP=1` |
+| `OLLAMA_KEEP_ALIVE` (Ollama's own setting, not ours) | 5m | Set to `60m` so a local model stays loaded between questions |
 
 ## Run it
 
@@ -50,7 +50,6 @@ campus network or VPN.
 | "Your Fusion session has expired" | Token dead (logged out, expired) | Sign in to Fusion again, use the new token |
 | "Fusion is not responding" | ERP slow/down or off campus network | Check `ERP_BASE_URL`, network/VPN |
 | 429 from the page | More than 20 messages a minute | Wait for `Retry-After` seconds |
-| `ENABLE_WRITE_TOOLS=1 is only allowed against the local mock` | Working as designed | Don't enable it against the real ERP |
 
 ## Secrets
 
