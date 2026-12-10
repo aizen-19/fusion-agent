@@ -17,6 +17,15 @@ class StubResponse:
         self.status_code = status
         self._data = data
         self.content = raw if raw is not None else json.dumps(data).encode()
+        self.headers: dict[str, str] = {}
+        self.closed = False
+
+    def iter_content(self, chunk_size: int = 1) -> Any:
+        for i in range(0, len(self.content), chunk_size):
+            yield self.content[i:i + chunk_size]
+
+    def close(self) -> None:
+        self.closed = True
 
     def json(self) -> Any:
         if self._data is None:
@@ -29,8 +38,9 @@ class StubSession:
         self.responses = list(responses)
         self.sent: list[dict[str, Any]] = []
 
-    def post(self, url: str, headers: Any = None, json: Any = None, timeout: Any = None) -> Any:
-        self.sent.append({"url": url, "headers": headers, "json": json})
+    def post(self, url: str, headers: Any = None, json: Any = None, timeout: Any = None,
+             **options: Any) -> Any:
+        self.sent.append({"url": url, "headers": headers, "json": json, "options": options})
         item = self.responses.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -163,3 +173,34 @@ def test_key_is_not_in_repr_and_bad_model_names_are_refused() -> None:
         GeminiClient(KEY, "../../evil?x=1")
     with pytest.raises(ValueError):
         GeminiClient("", "gemini-test-model")
+
+
+# ---- transport and shape safety (independent review, Dec 2026) ----------------------------
+
+def test_gemini_redirects_oversize_and_provider_wording() -> None:
+    from fusion_agent.llm.base import LlmError
+    redirect = StubResponse(302, {})
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(redirect)).generate(system="s", messages=[Message(role="user", text="hi")],
+                                               tools=[])
+    assert caught.value.kind == "bad_response" and redirect.closed
+    huge = StubResponse(200, raw=b"x" * 2_100_000)
+    with pytest.raises(LlmError):
+        client(StubSession(huge)).generate(system="s", messages=[Message(role="user", text="hi")],
+                                           tools=[])
+    quoted = StubResponse(400, {"error": {"message": "prompt said: Alice 21BCS001"}})
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(quoted)).generate(system="s", messages=[Message(role="user", text="hi")],
+                                             tools=[])
+    assert "Alice" not in caught.value.message
+
+
+def test_gemini_malformed_shapes_are_typed_errors() -> None:
+    from fusion_agent.llm.base import LlmError
+    for data in ({"candidates": ["oops"]}, {"candidates": [{"content": {"parts": "x"}}]},
+                 {"candidates": [{"content": {"parts": [
+                     {"functionCall": {"name": "get_my_cgpa", "args": "notadict"}}]}}]}):
+        with pytest.raises(LlmError) as caught:
+            client(StubSession(StubResponse(200, data))).generate(
+                system="s", messages=[Message(role="user", text="hi")], tools=[])
+        assert caught.value.kind == "bad_response"

@@ -39,3 +39,7 @@ button:disabled { opacity:.5; cursor:default; }
 .action button { margin-top:0; }
 #chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .chip { margin-top:0; padding:6px 12px; font-size:.85rem; border-radius:999px; }
+.digest ul { margin: 4px 0 8px 18px; padding: 0; }
+.digest li { margin: 2px 0; }
+.digest-head { margin-top: 8px; font-weight: 600; font-size: .9rem; }
+.digest { white-space: normal; }

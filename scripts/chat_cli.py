@@ -13,6 +13,7 @@ import logging
 import sys
 
 from fusion_agent.agent import Agent
+from fusion_agent.agent.verify import notice_for
 from fusion_agent.config import ConfigError, LlmSettings, Settings, load_env_file
 from fusion_agent.erp import ErpClient
 from fusion_agent.llm import Message, build_llm
@@ -53,7 +54,9 @@ def main() -> int:
         outcome = agent.respond(ctx, history, question)
         history = list(outcome.messages)
         used = f"  [tools: {', '.join(outcome.tools_used)}]" if outcome.tools_used else ""
-        print(f"fusion> {outcome.reply}{used}\n")
+        print(f"fusion> {outcome.reply}{used}")
+        notice = notice_for(outcome.tools_ok, outcome.unverified)
+        print(f"        {notice}\n" if notice else "")
 
 
 if __name__ == "__main__":

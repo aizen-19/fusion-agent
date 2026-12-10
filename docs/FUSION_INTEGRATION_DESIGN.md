@@ -57,7 +57,7 @@ at most a few read-only lookups for one student for one minute.
 1. `POST /api/agent/ticket/`: authenticated as normal, student-only, rate limited, returns a ticket.
 2. `POST /internal/agent/tools/<name>/`: not reachable from the internet; checks the service key
    and ticket; runs one tool from a fixed allow-list **as the ticketed user**; read-only.
-3. The tool functions themselves. They are the 18 read tools. Inside Fusion they can call the
+3. The tool functions themselves. They are the 19 read tools. Inside Fusion they can call the
    existing view or model code directly instead of going through HTTP, which is faster and uses the
    exact same permission checks as the dashboard.
 4. A rule in the web server that routes `/agent/` to the agent service.

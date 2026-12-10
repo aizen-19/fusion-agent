@@ -8,7 +8,7 @@
 | `ERP_ALLOW_INSECURE_HTTP` | 0 | 1 only for the local mock |
 | `ERP_TIMEOUT_SECONDS` / `ERP_MAX_RETRIES` / `ERP_MAX_RESPONSE_BYTES` | 10 / 2 / 1000000 | ERP call limits |
 | `LLM_PROVIDER` | optional | `gemini` (default) or `openai_compat` for a local server (then set `LLM_BASE_URL`, `LLM_MODEL`, optional `LLM_API_KEY`) |
-| `GEMINI_API_KEY` | required | Google AI Studio key. Never commit or paste it anywhere |
+| `GEMINI_API_KEY` | required for `gemini` only | Google AI Studio key. Never commit or paste it anywhere |
 | `GEMINI_MODEL` | `gemini-flash-lite-latest` | First model tried |
 | `GEMINI_FALLBACK_MODELS` | empty | Comma-separated, tried in order on overload |
 | `LLM_TIMEOUT_SECONDS` | 30 | Per model call |
@@ -18,10 +18,11 @@
 
 ## Run it
 
-- Tests: `pip install -e ".[dev]"` then `pytest -q`, `mypy src`, `ruff check .`
+- Tests: `pip install -e ".[dev]"` then `pytest -q`, `mypy src examples`, `ruff check .`
 - Terminal chat on the real ERP (campus network): `python scripts/chat_cli.py`
 - Web chat on the real ERP: `python -m fusion_agent.web`
-- Demo with invented students and the course-drop flow: `python -m fusion_agent.web --mock`
+- Demo with invented students (read-only tools): `python -m fusion_agent.web --mock`
+- Course-drop confirm demo (mock only, not in the shipped build): `python examples/confirm_before_act/run_demo.py`
 - Container (not yet built or tested): `docker compose up --build`, then put an HTTPS
   reverse proxy in front. Use exactly one worker.
 
@@ -30,9 +31,11 @@ campus network or VPN.
 
 ## Health and logs
 
-- `GET /healthz` returns `{"status":"ok","actions":false}`. It does not check the ERP or the model.
+- `GET /healthz` returns `{"status":"ok"}`: the process is alive. It checks nothing else.
+- `GET /readyz` returns 200 when the ERP answers and 503 when it does not, with the number of
+  questions in progress and conversations held. The model is not called, to avoid a request per probe.
 - Every response has an `X-Request-ID`. Log lines carry the same id:
-  - `chat req=<id> who=<8 chars> stopped=<answered|llm_error|step_limit|empty> tools=<names> ms=<n>`
+  - `chat req=<id> who=<8 chars> stopped=<answered|llm_error|step_limit|timeout|empty> tools=<names> ms=<n>`
   - `action req=<id> who=<8 chars> name=<action> ok=<bool> error=<code> ms=<n>`
   - `llm.retryable`, `llm.fallback`, `agent.llm_error`, `erp.unavailable`: dependency trouble
 - `who` is a short keyed hash of the token, new on each restart. Logs never hold tokens,
@@ -48,6 +51,9 @@ campus network or VPN.
 | A setting in `.env` is ignored | A shell variable of the same name | `Remove-Item Env:NAME` |
 | Model returns 404 "no longer available to new users" | Retired model | `python scripts/list_models.py`, pick a current one |
 | "Your Fusion session has expired" | Token dead (logged out, expired) | Sign in to Fusion again, use the new token |
+| 503 `busy` from the chat | 6 questions already running on this server | Retry after 5 seconds; this is the limit working |
+| 409 `still_answering` | A second message sent before the first finished | Wait for the first answer |
+| "That took too long" | The question passed its 90 second deadline | Ask again or simpler; check the model server |
 | "Fusion is not responding" | ERP slow/down or off campus network | Check `ERP_BASE_URL`, network/VPN |
 | 429 from the page | More than 20 messages a minute | Wait for `Retry-After` seconds |
 

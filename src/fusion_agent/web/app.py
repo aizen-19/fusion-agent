@@ -18,14 +18,27 @@ from werkzeug.exceptions import HTTPException
 
 from fusion_agent.agent import Agent
 from fusion_agent.agent.verify import notice_for
-from fusion_agent.erp import ErpClient
+from fusion_agent.erp import ErpAuthError, ErpClient, ErpError, ErpUnavailable
 from fusion_agent.tools import ToolContext, ToolRegistry
-from fusion_agent.web.sessions import RateLimiter, SessionStore
+from fusion_agent.tools.account import ME_PATH
+from fusion_agent.tools.digest import build_digest
+from fusion_agent.web.sessions import (
+    ConcurrencyGate,
+    RateLimiter,
+    ResultCache,
+    SessionStore,
+    VerifiedCache,
+)
 
 log = logging.getLogger("fusion_agent.web")
 STATIC = Path(__file__).parent / "static"
 MAX_BODY_BYTES = 16 * 1024
 MAX_MESSAGE_CHARS = 4000
+MAX_ACTIVE_QUESTIONS = 6      # fewer than the 8 worker threads, so health checks always get in
+QUESTION_SECONDS = 90         # one deadline for the whole question
+VERIFY_SECONDS = 60           # how long a token Fusion accepted is trusted without asking again
+FAILED_SIGN_INS_PER_MINUTE = 10
+DIGEST_CACHE_SECONDS = 30     # repeated clicks reuse one answer instead of re-reading Fusion
 
 _CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
         "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -42,11 +55,19 @@ def _token_from(header: str) -> str:
 
 def create_app(*, erp: ErpClient, agent: Agent, registry: ToolRegistry | None = None,
                sessions: SessionStore | None = None,
-               limiter: RateLimiter | None = None) -> Flask:
+               limiter: RateLimiter | None = None,
+               max_active: int = MAX_ACTIVE_QUESTIONS,
+               question_seconds: float = QUESTION_SECONDS,
+               verified: VerifiedCache | None = None,
+               failures: RateLimiter | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     store = sessions if sessions is not None else SessionStore()
     rate = limiter if limiter is not None else RateLimiter()
+    known_good = verified if verified is not None else VerifiedCache(VERIFY_SECONDS)
+    bad_sign_ins = failures if failures is not None else RateLimiter(FAILED_SIGN_INS_PER_MINUTE)
+    gate = ConcurrencyGate(max_active)
+    digests = ResultCache(DIGEST_CACHE_SECONDS)
 
     @app.before_request
     def tag_request() -> None:
@@ -74,8 +95,96 @@ def create_app(*, erp: ErpClient, agent: Agent, registry: ToolRegistry | None = 
 
     @app.get("/healthz")
     def healthz() -> Response:
-        return jsonify({"status": "ok",
-                        "actions": bool(registry and registry.has_actions)})
+        """Liveness only: the process is up and can answer. See /readyz for dependencies."""
+        return jsonify({"status": "ok"})
+
+    @app.get("/readyz")
+    def readyz() -> tuple[Response, int]:
+        """Can this instance do useful work? Checks that the ERP answers; the model is not
+        called here because that would cost a request every time a probe runs."""
+        erp_ok = erp.reachable()
+        body = {"status": "ready" if erp_ok else "not_ready", "erp": erp_ok,
+                "model": "not checked", "active_questions": gate.active,
+                "conversations": len(store)}
+        return jsonify(body), 200 if erp_ok else 503
+
+    def _check_token(token: str, owner: str, address: str) -> tuple[Response, int] | None:
+        """Ask Fusion whether the token is good before any model time is spent on it."""
+        if known_good.fresh(owner):
+            return None
+        try:
+            erp.get_json(ME_PATH, token)
+        except ErpAuthError:
+            bad_sign_ins.hit(address)
+            known_good.forget(owner)
+            store.drop_owner(owner)     # a dead token must not keep reading its old answers
+            return _error(401, "session_expired",
+                          "Your Fusion session has expired. Please sign in to Fusion again.")
+        except ErpUnavailable:
+            return _error(503, "erp_unavailable",
+                          "Fusion is not responding right now. Please try again shortly.")
+        except ErpError:
+            pass        # signed in, but this account lacks that page: still a valid token
+        known_good.mark(owner)
+        return None
+
+    def _door(token: str) -> tuple[str | None, tuple[Response, int] | None]:
+        """Everything that must hold before any work is done for a token: not locked out for
+        failed sign-ins, accepted by Fusion, and inside its request quota."""
+        address = request.remote_addr or "-"
+        pause = bad_sign_ins.blocked(address)
+        if pause:
+            response, status = _error(429, "rate_limited",
+                                      "Too many failed sign-ins. Please wait a minute.",
+                                      retry_after_seconds=int(pause) + 1)
+            response.headers["Retry-After"] = str(int(pause) + 1)
+            return None, (response, status)
+        owner = store.owner_of(token)
+        refused = _check_token(token, owner, address)
+        if refused is not None:
+            return None, refused
+        wait = rate.check(owner)
+        if wait:
+            response, status = _error(429, "rate_limited",
+                                      "You're sending messages too quickly. Please wait.",
+                                      retry_after_seconds=int(wait) + 1)
+            response.headers["Retry-After"] = str(int(wait) + 1)
+            return None, (response, status)
+        return owner, None
+
+    @app.post("/api/digest")
+    def digest() -> tuple[Response, int] | Response:
+        """What needs this student's attention. Built from fixed templates, not by a model."""
+        token = _token_from(request.headers.get("Authorization", ""))
+        if not token:
+            return _error(401, "missing_token", "Send your Fusion token as "
+                          "'Authorization: Token <key>'.")
+        owner, refused = _door(token)
+        if refused is not None:
+            return refused
+        assert owner is not None
+        cached = digests.get(owner)
+        if cached is not None:
+            return jsonify(cached)
+        if not gate.try_enter():
+            response, status = _error(503, "busy", "The assistant is busy right now. "
+                                      "Please try again in a few seconds.")
+            response.headers["Retry-After"] = "5"
+            return response, status
+        try:
+            result = build_digest(ToolContext(erp=erp, token=token))
+        finally:
+            gate.leave()
+        if result.auth_failed:
+            known_good.forget(owner)
+            store.drop_owner(owner)
+            digests.drop(owner)
+            return _error(401, "session_expired",
+                          "Your Fusion session has expired. Please sign in to Fusion again.")
+        body = result.as_dict()
+        body["notice"] = "From your Fusion record. Check Fusion for official information."
+        digests.put(owner, body)
+        return jsonify(body)
 
     @app.post("/api/chat")
     def chat() -> tuple[Response, int] | Response:
@@ -94,25 +203,36 @@ def create_app(*, erp: ErpClient, agent: Agent, registry: ToolRegistry | None = 
         if session_id is not None and not isinstance(session_id, str):
             return _error(400, "invalid_session", "session_id must be text.")
 
-        owner = store.owner_of(token)
-        wait = rate.check(owner)
-        if wait:
-            response, status = _error(429, "rate_limited",
-                                      "You're sending messages too quickly. Please wait.",
-                                      retry_after_seconds=int(wait) + 1)
-            response.headers["Retry-After"] = str(int(wait) + 1)
+        owner, refused = _door(token)
+        if refused is not None:
+            return refused
+        assert owner is not None
+        if not gate.try_enter():
+            response, status = _error(503, "busy", "The assistant is busy right now. "
+                                      "Please try again in a few seconds.")
+            response.headers["Retry-After"] = "5"
             return response, status
-
         request_id = g.request_id
         started = time.monotonic()
-        session = store.get_or_create(session_id, owner)
-        with session.lock:  # one question at a time per conversation
-            session.pending = None  # a new message cancels any unconfirmed proposal
-            outcome = agent.respond(ToolContext(erp=erp, token=token), session.history,
-                                    message)
-            session.history = list(outcome.messages)
-            entry = (store.set_pending(session, outcome.pending)
-                     if outcome.pending is not None else None)
+        try:
+            session = store.get_or_create(session_id, owner)
+            if not session.lock.acquire(blocking=False):   # never park a thread behind a lock
+                return _error(409, "still_answering",
+                              "I'm still answering your last question. Please wait for it.")
+            try:
+                session.pending = None  # a new message cancels any unconfirmed proposal
+                outcome = agent.respond(ToolContext(erp=erp, token=token), session.history,
+                                        message, deadline_seconds=question_seconds)
+                session.history = list(outcome.messages)
+                entry = (store.set_pending(session, outcome.pending)
+                         if outcome.pending is not None else None)
+            finally:
+                session.lock.release()
+        finally:
+            gate.leave()
+        if outcome.auth_failed:         # Fusion said no mid-question: forget this token's past
+            known_good.forget(owner)
+            store.drop_owner(owner)
         log.info("chat req=%s who=%s stopped=%s tools=%s ms=%d", request_id, owner[:8],
                  outcome.stopped, ",".join(outcome.tools_used) or "-",
                  int((time.monotonic() - started) * 1000))

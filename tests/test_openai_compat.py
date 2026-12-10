@@ -27,6 +27,15 @@ class StubResponse:
         self.status_code = status
         self._data = data
         self.content = raw if raw is not None else json.dumps(data).encode()
+        self.headers: dict[str, str] = {}
+        self.closed = False
+
+    def iter_content(self, chunk_size: int = 1) -> Any:
+        for i in range(0, len(self.content), chunk_size):
+            yield self.content[i:i + chunk_size]
+
+    def close(self) -> None:
+        self.closed = True
 
     def json(self) -> Any:
         if self._data is None:
@@ -39,8 +48,9 @@ class StubSession:
         self.responses = list(responses)
         self.sent: list[dict[str, Any]] = []
 
-    def post(self, url: str, headers: Any = None, json: Any = None, timeout: Any = None) -> Any:
-        self.sent.append({"url": url, "headers": headers, "json": json})
+    def post(self, url: str, headers: Any = None, json: Any = None, timeout: Any = None,
+             **options: Any) -> Any:
+        self.sent.append({"url": url, "headers": headers, "json": json, "options": options})
         item = self.responses.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -80,7 +90,7 @@ def test_request_shape_and_key_in_header_only() -> None:
     assert sent["json"]["messages"][0] == {"role": "system", "content": "be brief"}
     assert sent["json"]["messages"][1] == {"role": "user", "content": "hi"}
     names = [t["function"]["name"] for t in sent["json"]["tools"]]
-    assert "get_my_cgpa" in names and len(names) == 18
+    assert "get_my_cgpa" in names and len(names) == 19
     assert all(t["type"] == "function" for t in sent["json"]["tools"])
     assert turn.text == "hello" and not turn.tool_calls
 
@@ -102,10 +112,11 @@ def test_tool_calls_are_parsed_with_ids_and_arguments() -> None:
 
 
 @pytest.mark.parametrize("arguments", ["{not json", "[1, 2]", '"text"'])
-def test_bad_arguments_become_empty_not_a_crash(arguments: str) -> None:
-    turn = client(StubSession(calls(("get_my_cgpa", arguments)))).generate(
-        system="s", messages=USER, tools=[])
-    assert turn.tool_calls[0].args == {}
+def test_unreadable_arguments_are_refused_not_run_as_an_empty_call(arguments: str) -> None:
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(calls(("get_my_cgpa", arguments)))).generate(
+            system="s", messages=USER, tools=[])
+    assert caught.value.kind == "bad_response"
 
 
 def test_history_with_tool_exchange_is_translated() -> None:
@@ -242,3 +253,39 @@ def test_a_whole_question_runs_through_the_agent_with_a_local_model(erp, ctx_for
     assert result.reply == "Your CGPA is 8.27." and result.tools_used == ("get_my_cgpa",)
     tool_msg = session.sent[1]["json"]["messages"][-1]
     assert tool_msg["role"] == "tool" and "8.27" in tool_msg["content"]
+
+
+# ---- transport and shape safety (independent review, Dec 2026) ----------------------------
+
+def test_a_message_that_is_not_an_object_is_a_typed_error_not_a_crash() -> None:
+    for data in ({"choices": [{"message": "oops"}]}, {"choices": "x"},
+                 {"choices": [{"message": {"content": "hi", "tool_calls": "x"}}]}):
+        with pytest.raises(LlmError) as caught:
+            client(StubSession(StubResponse(200, data))).generate(
+                system="s", messages=USER, tools=[])
+        assert caught.value.kind == "bad_response"
+
+
+def test_redirects_are_not_followed_and_the_body_is_streamed() -> None:
+    session = StubSession(answer("hi"))
+    client(session).generate(system="s", messages=USER, tools=[])
+    assert session.sent[0]["options"] == {"allow_redirects": False, "stream": True}
+    redirect = StubResponse(307, {})
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(redirect)).generate(system="s", messages=USER, tools=[])
+    assert caught.value.kind == "bad_response" and redirect.closed
+
+
+def test_an_oversized_body_is_stopped_while_downloading() -> None:
+    huge = StubResponse(200, raw=b"x" * 2_100_000)
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(huge)).generate(system="s", messages=USER, tools=[])
+    assert caught.value.kind == "bad_response" and huge.closed
+
+
+def test_the_providers_error_wording_never_reaches_the_message() -> None:
+    quoted = StubResponse(400, {"error": {"message": "bad prompt: Alice Roll 21BCS001 CGPA 8.27"}})
+    with pytest.raises(LlmError) as caught:
+        client(StubSession(quoted)).generate(system="s", messages=USER, tools=[])
+    assert "Alice" not in caught.value.message and "21BCS001" not in caught.value.message
+    assert caught.value.kind == "bad_request"

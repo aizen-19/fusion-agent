@@ -18,11 +18,12 @@ from urllib.parse import urlsplit
 import requests
 
 from fusion_agent.llm.base import LlmError, LlmTurn, Message, ToolCall
+from fusion_agent.llm.http import MAX_BODY, error_text, post_json
 
 log = logging.getLogger("fusion_agent.llm")
 
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,100}$")
-_MAX_BODY = 2_000_000
+_MAX_BODY = MAX_BODY
 _LOCAL = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
@@ -61,15 +62,6 @@ def _to_messages(system: str, messages: Sequence[Message]) -> list[dict[str, Any
                 out.append({"role": "tool", "tool_call_id": call_id,
                             "content": json.dumps(outcome.payload)})
     return out
-
-
-def _error_text(response: requests.Response) -> str:
-    try:
-        err = response.json().get("error", {})
-        text = err.get("message", "") if isinstance(err, dict) else str(err)
-        return " ".join(str(text).split())[:200]
-    except (ValueError, AttributeError):
-        return ""
 
 
 class OpenAiCompatClient:
@@ -132,60 +124,60 @@ class OpenAiCompatClient:
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        try:
-            response = self._session.post(self._url, headers=headers, json=body,
-                                          timeout=self._timeout)
-        except (requests.ConnectionError, requests.Timeout) as exc:
-            raise LlmError(
-                "unavailable",
-                f"Could not reach the model server ({type(exc).__name__}).") from None
-        except requests.RequestException as exc:
-            raise LlmError(
-                "unavailable", f"Model request failed ({type(exc).__name__}).") from None
-
-        status = response.status_code
+        status, raw = post_json(self._session, self._url, headers, body, self._timeout,
+                                what="model server")
         if status == 200:
-            if len(response.content) > _MAX_BODY:
-                raise LlmError("bad_response", "Model response too large.")
             try:
-                data = response.json()
+                data = json.loads(raw)
             except ValueError:
                 raise LlmError("bad_response", "Model did not return JSON.") from None
             if not isinstance(data, dict):
                 raise LlmError("bad_response", "Unexpected model response.")
             return data
 
-        detail = _error_text(response)
         if status in (401, 403):
             raise LlmError("auth", "The model server rejected the credentials.")
         if status == 429:
             raise LlmError("rate_limited", "The model server is rate limiting requests.")
         if status >= 500:
             raise LlmError("unavailable", f"Model server error {status}.")
-        raise LlmError("bad_request", f"Model rejected the request ({status}): {detail}")
+        # The server's own wording is not passed on: it can quote the prompt.
+        error_text(raw)
+        raise LlmError("bad_request", f"Model rejected the request ({status}).")
 
     @staticmethod
     def _parse(data: dict[str, Any]) -> LlmTurn:
-        choices = data.get("choices") or []
-        if not choices or not isinstance(choices[0], dict):
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
             raise LlmError("bad_response", "No answer from the model (empty).")
         choice = choices[0]
-        message = choice.get("message") or {}
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise LlmError("bad_response", "The model's answer had an unexpected shape.")
         content = message.get("content")
         text = content if isinstance(content, str) else ""
+        raw_calls = message.get("tool_calls") or []
+        if not isinstance(raw_calls, list):
+            raise LlmError("bad_response", "The model's tool calls had an unexpected shape.")
         calls = []
-        for i, raw in enumerate(message.get("tool_calls") or []):
+        for i, raw in enumerate(raw_calls):
             fn = raw.get("function") if isinstance(raw, dict) else None
             if not isinstance(fn, dict) or not isinstance(fn.get("name"), str):
-                continue
+                raise LlmError("bad_response", "A tool call from the model was malformed.")
             args: Any = fn.get("arguments")
             if isinstance(args, str):
                 try:
                     args = json.loads(args) if args.strip() else {}
                 except ValueError:
-                    args = {}
+                    raise LlmError("bad_response",
+                                   "A tool call from the model had unreadable arguments.") from None
+            elif args is None:
+                args = {}
+            if not isinstance(args, dict):
+                raise LlmError("bad_response",
+                               "A tool call from the model had unreadable arguments.")
             call_id = raw.get("id")
-            calls.append(ToolCall(name=fn["name"], args=args if isinstance(args, dict) else {},
+            calls.append(ToolCall(name=fn["name"], args=args,
                                   id=call_id if isinstance(call_id, str) and call_id
                                   else f"call_{i + 1}"))
         if not text and not calls:

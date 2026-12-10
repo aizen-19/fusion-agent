@@ -6,6 +6,7 @@ from typing import Any
 from fusion_agent.tools.account import GET_ME, GET_PROFILE_SUMMARY, GET_UNREAD_COUNT
 from fusion_agent.tools.base import ActionExecutor, Tool, ToolContext, ToolResult
 from fusion_agent.tools.credits import GET_COMPLETED_COURSES, GET_CREDIT_SUMMARY
+from fusion_agent.tools.digest import GET_DIGEST
 from fusion_agent.tools.extra_reads import GET_REGISTRATION_SEMESTERS, GET_SWAYAM_REQUESTS
 from fusion_agent.tools.planning import (
     GET_GRADUATION_OUTLOOK,
@@ -69,7 +70,7 @@ def read_only_tools() -> list[Tool]:
             GET_ACADEMIC_CALENDAR, GET_DROP_REQUESTS, GET_ADD_REQUESTS,
             GET_REPLACEMENT_REQUESTS, GET_PREREGISTRATION, GET_SWAYAM_REQUESTS,
             GET_REGISTRATION_SEMESTERS, PLAN_CGPA_TARGET, GET_GRADUATION_OUTLOOK,
-            GET_UPCOMING_DEADLINES]
+            GET_UPCOMING_DEADLINES, GET_DIGEST]
 
 
 def default_registry() -> ToolRegistry:

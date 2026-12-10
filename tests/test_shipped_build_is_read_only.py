@@ -53,7 +53,7 @@ def test_the_confirm_endpoint_has_nothing_to_run_without_actions(erp: ErpClient)
     registry = default_registry()
     app = create_app(erp=erp, agent=Agent(ScriptedLlm([]), registry), registry=registry)
     client = app.test_client()
-    assert client.get("/healthz").get_json()["actions"] is False
+    assert "actions" not in client.get("/healthz").get_json()
     r = client.post("/api/confirm", json={"session_id": "s", "action_id": "a"}, headers=HEADERS)
     # Nothing can ever be pending, so a confirm finds nothing to run.
     assert r.status_code == 404 and r.get_json()["error"] == "no_such_action"

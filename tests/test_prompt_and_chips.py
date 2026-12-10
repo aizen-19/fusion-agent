@@ -18,9 +18,9 @@ def test_every_read_tool_is_mentioned_in_plain_words_in_the_prompt() -> None:
     # If a tool is added without telling the model how to describe it, this fails.
     text = " ".join(SYSTEM_PROMPT.lower().split())
     for phrase in ("credits", "completed courses", "cgpa", "spi", "registered", "profile", "notifications",
-                   "pre-registration", "drop", "add", "replacement", "calendar", "target", "graduat", "deadline", "swayam"):
+                   "pre-registration", "drop", "add", "replacement", "calendar", "target", "graduat", "deadline", "swayam", "digest"):
         assert phrase in text
-    assert len(default_registry().names()) == 18
+    assert len(default_registry().names()) == 19
 
 
 def test_example_questions_exist_and_the_page_still_has_no_inline_script() -> None:

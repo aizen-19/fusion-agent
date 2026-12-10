@@ -24,8 +24,8 @@ from fusion_agent.tools.base import Tool, ToolContext, ToolResult
 
 SEMESTERS_PATH = "/examination/api/student/result_semesters/"
 RESULT_PATH = "/examination/api/check_result/"
-MAX_SEMESTERS_TRIED = 3  # newest first; stops at the first one with a published result
-MAX_HISTORY_SEMESTERS = 12  # one read per semester, so keep it bounded
+MAX_SEMESTERS_TRIED = 12  # newest first; stops at the first one with a published result
+MAX_HISTORY_SEMESTERS = 12  # the newest ones; one read per semester, so keep it bounded
 
 
 def _number(value: Any) -> float | None:
@@ -73,6 +73,12 @@ def _cgpa(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
                 "total_credits": _number(result.get("tu")),
             },
         })
+    if len(semesters) > MAX_SEMESTERS_TRIED:
+        # Not a proven "nothing": older semesters were never looked at.
+        return ToolResult.failure(
+            "results_search_incomplete",
+            f"I checked the newest {MAX_SEMESTERS_TRIED} of your {len(semesters)} semesters and "
+            "none had a published result, so I cannot tell your CGPA. Please check Fusion.")
     return ToolResult.failure(
         "no_published_results",
         "Fusion has no published results for your account yet, so there is no CGPA to show. "
@@ -81,9 +87,12 @@ def _cgpa(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 
 
 def _history(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
-    semesters = sorted(_semesters(ctx.erp.get_json(SEMESTERS_PATH, ctx.token)))
+    everything = _semesters(ctx.erp.get_json(SEMESTERS_PATH, ctx.token))   # newest first
+    newest = everything[:MAX_HISTORY_SEMESTERS]
+    omitted = len(everything) - len(newest)
+    semesters = sorted(newest)                                             # show oldest first
     rows: list[dict[str, Any]] = []
-    for number, kind in semesters[:MAX_HISTORY_SEMESTERS]:
+    for number, kind in semesters:
         result = ctx.erp.post_json(
             RESULT_PATH, ctx.token, {"semester_no": number, "semester_type": kind},
             read_only=True)
@@ -103,10 +112,14 @@ def _history(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
             "Fusion has no published results for your account yet, so there is no SPI to show. "
             "It only shows results the Academic Section has published, so grades you already "
             "know about may not appear here yet.")
+    note = "Only semesters whose results are published are listed."
+    if omitted:
+        note += (f" The {omitted} oldest semester(s) are not shown; "
+                 f"this is the newest {len(newest)}.")
     return ToolResult.success({
         "semesters": rows,
         "latest_cgpa": rows[-1]["cpi_after_this_semester"],
-        "note": "Only semesters whose results are published are listed.",
+        "note": note,
     })
 
 

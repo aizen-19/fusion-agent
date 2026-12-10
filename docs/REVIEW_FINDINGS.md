@@ -49,3 +49,31 @@ Not built. Listed so they are on record if the institute ever reopens the questi
 | 8 | Medium | Chat logs leak | Store nothing, or a short stated period |
 | 9 | Medium | Overload of Fusion | Rate limits, caching, concurrency caps |
 | 10 | Medium | Unmaintained after the student leaves | Named owner, switch-off ability |
+
+
+## Independent review (9 Dec 2026)
+
+A second reviewer ran the code (351 tests passed) and then tried to break it. Each item was
+checked against the code here before anything was changed.
+
+| # | Severity | Finding | Checked | Status |
+|---|---|---|---|---|
+| R1 | High | A reply arriving after sign-out or New chat is shown to the next person on the browser | By reading, then a browser test | **Fixed**: replies for an older conversation are dropped and the request is aborted (`tests/js/stale_reply.js`) |
+| R2 | High | Any non-empty token reaches the model before Fusion has checked it | By reading | **Fixed**: one cheap Fusion call first (remembered 60 s); failed sign-ins limited per address; a refused token loses its stored conversations |
+| R3 | High | Students share one cookie jar | Suspected, not proven (Fusion's behaviour was not run) | **Fixed** whatever Fusion does: the client accepts and sends no cookies (test with a server that sets one) |
+| R4 | High | Threads tied up by slow questions; no overall limit | By reading | **Reduced**: 6 questions at once, then "busy"; a second message in the same chat gets 409, not a parked thread; one 90 s deadline checked between steps. A single slow model call can still pass it; no load test |
+| R5 | High | Provider error text, which can quote the prompt, reaches logs | By reading | **Fixed**: the provider's wording is used only to classify an error and is never kept; model-made tool names are logged as "unknown" |
+| R6 | Medium | Model responses were buffered whole; redirects were followed | By reading | **Fixed**: streamed with a size cap, redirects refused, connection closed (tests for both clients) |
+| R7 | Medium | Rate-limit table kept idle callers and rescanned itself | By reading | **Fixed**: timed sweep and a hard cap |
+| R8 | Medium | CGPA looked at only the newest 3 semesters | Reproduced by reading the code and a test | **Fixed**: up to 12; says so when it did not look at everything |
+| R9 | Medium | SPI history kept the oldest 12 semesters, not the newest | Reproduced | **Fixed**: newest 12 shown, with a note about older ones |
+| R10 | Medium | A figure from the wrong place passes the check (an SPI reported as the CGPA, two dates swapped) | Reproduced | **Not fixable by this check.** It only knows numbers. Documented in the threat model; read official figures from tool fields |
+| R11 | Medium | An odd model reply (`message` as text) gave a generic 500 | Reproduced | **Fixed**: a typed model error |
+| R12 | Medium | Unreadable tool arguments ran as an empty call | Reproduced | **Fixed**: the call is refused as a bad model response |
+| R13 | Low | Terminal chat showed no notice line | By reading | **Fixed** |
+| R14 | Low | Runbook and health check were stale (old demo, `actions` field) | By reading | **Fixed**; `/readyz` added |
+| R15 | Low | Docker: gunicorn heartbeat on a read-only filesystem, port mismatch, floating dependencies | By reading; **never built** | **Changed, still untested**: `/dev/shm`, port from `WEB_PORT`, `tmpfs`, `requests>=2.32.4`. No lock file or image digest yet |
+| R16 | Low | "14 December 2026" flagged as "12" | **Not reproduced** with the formats tried | Open; needs the reviewer's exact input |
+
+Not checked by either reviewer or by us: real Fusion authorisation and cookie behaviour, live
+Gemini or Ollama behaviour under load, the Docker build, and 50 simultaneous users.

@@ -19,7 +19,7 @@ Docs: [Decision](docs/DECISION.md) · [Fusion integration design](docs/FUSION_IN
 
 ## What it can do
 
-**18 read-only tools**, built against Fusion's own API source and run only against the mock ERP
+**19 read-only tools**, built against Fusion's own API source and run only against the mock ERP
 (invented students) since the security review:
 
 | Area | Tools |
@@ -30,6 +30,7 @@ Docs: [Decision](docs/DECISION.md) · [Fusion integration design](docs/FUSION_IN
 | Calendar | `get_academic_calendar`, `get_upcoming_deadlines` |
 | Planning | `plan_cgpa_target` (SPI needed for a target CGPA), `get_graduation_outlook` (credits left, semesters left, credits per semester) |
 | Account | `get_my_account`, `get_my_profile_summary`, `get_unread_notification_count` |
+| Digest | `get_my_digest` (what needs attention: deadlines in 14 days, requests, unread, progress) |
 
 **No write tools in the shipped build.** A separate confirm-before-act demo (`propose_course_drop`,
 mock ERP only) lives in `examples/confirm_before_act/` and is not part of `src/`.
@@ -48,10 +49,10 @@ registered for in semester 6?", "What are my drop requests?", "What SPI do I nee
 | Language model | `src/fusion_agent/llm/` | Gemini over REST with model fallback; provider-neutral interface |
 | Agent loop | `src/fusion_agent/agent/` | Limits on steps, calls, input and history; friendly replies for model failures |
 | Injection guard | `src/fusion_agent/agent/guard.py` | Cleans, bounds and labels all ERP text as data, never as instructions |
-| Web service | `src/fusion_agent/web/` | Chat page, `/api/chat`, `/api/confirm`, `/api/cancel`, `/api/reset`, `/healthz` |
-| Sessions and rate limit | `src/fusion_agent/web/sessions.py` | History kept on the server, tied to a keyed hash of the token; 20 requests per minute per user |
+| Web service | `src/fusion_agent/web/` | Chat page, `/api/chat`, `/api/digest`, `/api/confirm`, `/api/cancel`, `/api/reset`, `/healthz` |
+| Sessions and limits | `src/fusion_agent/web/sessions.py` | History kept on the server, tied to a keyed hash of the token; token checked with Fusion first; 20 requests per minute per token; at most 6 questions at once; 90 s per question |
 | Mock ERP | `src/fusion_agent/mock_erp/` | Invented students and fault-injection tokens |
-| Evaluation harness | `src/fusion_agent/evaluation/`, `scripts/run_eval.py` | 38 tool cases and 15 question cases scored against the mock ERP |
+| Evaluation harness | `src/fusion_agent/evaluation/`, `scripts/run_eval.py` | 43 tool cases and 16 question cases scored against the mock ERP |
 | Scripts | `scripts/` | `chat_cli.py`, `run_eval.py`, `list_models.py`, `ping_model.py` |
 | Deployment files | `Dockerfile`, `docker-compose.yml` | Written but not yet built or tested |
 
@@ -129,6 +130,22 @@ Only against the local mock ERP, or a sandbox copy of Fusion that holds invented
 settings refuse the production Fusion server outright, and refuse any other machine unless
 `ERP_ALLOW_NON_LOCAL=1` is set. Do not use real students' data or login tokens.
 
+## My digest (what needs my attention)
+
+A **My digest** button on the chat page (and `get_my_digest`, when you ask "what's new?") lists
+deadlines in the next 14 days, pending and recently decided requests, unread notifications and
+progress towards graduation. Nothing is written by a model: fixed sentence templates turn the
+tools' own fields into lines, so it is instant, free, and cannot invent a figure. A section Fusion
+cannot answer is listed as "could not read", not guessed.
+
+```powershell
+python scripts\digest.py token-alice    # same digest in the terminal, no model or key needed
+```
+
+**It is not a push.** It appears only when the student clicks or asks. A scheduled email or alert
+would need the server to keep every student's token, which breaks the rule that a token lives only
+for one request. That is a decision for the institute, not something to add quietly.
+
 ## Chat in the terminal
 
 ```powershell
@@ -154,7 +171,7 @@ pass says it handles these, not that it handles every wording.
 ## Scoring the assistant
 
 ```powershell
-python scripts\run_eval.py                              # 38 tool cases, no key needed
+python scripts\run_eval.py                              # 43 tool cases, no key needed
 python scripts\run_eval.py --llm --report eval.json     # also 15 plain-English questions via the configured model
 ```
 
@@ -172,8 +189,9 @@ invented mock students. Add a case in `src/fusion_agent/evaluation/cases.py`.
 ## What is not verified
 
 - The course-drop example has only been run against the mock.
-- The 15 question cases have passed with `qwen2.5:7b` through Ollama. They have not been scored with
+- The first 15 question cases have passed with `qwen2.5:7b` through Ollama (6 Dec 2026). Q16 (the digest question) was added later and has not been scored with a model yet. None have been scored with
   Gemini here, so the two have not been compared.
 - Real students' wording (typos, mixed languages, long messy questions) has not been tested.
 - The Docker image has not been built.
 - Embedding it in Fusion is not planned: the security reviews advise against it.
+- A second independent review (9 Dec 2026) found real bugs, now fixed; see `docs/REVIEW_FINDINGS.md`. It could not check Docker, real Fusion, or load, and neither could we.

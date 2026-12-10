@@ -4,6 +4,19 @@
   var token = "";
   var sessionId = null;
   var busy = false;
+  // Bumped on sign-out and New chat. A reply that arrives for an older number belongs to a
+  // conversation the person has left, so it is dropped and never touches the page.
+  var generation = 0;
+  var inflight = null;
+
+  function endConversation() {
+    generation += 1;
+    if (inflight) { inflight.abort(); inflight = null; }
+    sessionId = null;
+    busy = false;
+    $("send").disabled = false;
+    $("digest").disabled = false;
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   var logEl = $("log");
@@ -65,16 +78,19 @@
     logEl.appendChild(card);
     logEl.scrollTop = logEl.scrollHeight;
 
+    var cardGeneration = generation;
     function decide(path) {
       yes.disabled = true; no.disabled = true; // one click, one decision
       return fetch(path, { method: "POST", headers: headers(),
                            body: JSON.stringify({ session_id: sessionId, action_id: pending.id }) })
         .then(function (r) { return r.json().catch(function () { return {}; }); })
         .then(function (d) {
+          if (cardGeneration !== generation) { return; }
           row.remove();
           add(d.ok === false || d.error ? "bot err" : "bot", d.message || "Something went wrong.");
         })
         .catch(function () {
+          if (cardGeneration !== generation) { return; }
           row.remove();
           add("bot err", "Couldn't reach the assistant. Check Fusion before trying again.");
         });
@@ -88,20 +104,14 @@
   }
 
   function signOut() {
-    token = ""; sessionId = null;
+    endConversation();
+    token = "";
     logEl.textContent = "";
     $("chat").hidden = true;
     $("signout").hidden = true;
     $("signin").hidden = false;
     $("token").value = "";
   }
-
-  fetch("/healthz").then(function (r) { return r.json(); }).then(function (d) {
-    if (d.actions) {
-      $("hint").textContent = "Demo mode: the assistant can prepare a course drop request, but "
-        + "nothing is sent until you press Confirm. It can't look up other people.";
-    }
-  }).catch(function () {});
 
   $("signin").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -143,13 +153,82 @@
 
   $("signout").addEventListener("click", signOut);
 
+  var KIND_TITLES = { deadline: "Dates", request: "Your requests", notification: "Notifications",
+                      progress: "Progress", warning: "Worth a check" };
+  var KIND_ORDER = ["deadline", "request", "notification", "progress", "warning"];
+
+  function showDigest(d) {
+    var card = document.createElement("div");
+    card.className = "msg bot digest";
+    var title = document.createElement("strong");
+    title.textContent = "Your digest, " + d.today;
+    card.appendChild(title);
+    KIND_ORDER.forEach(function (kind) {
+      var rows = d.items.filter(function (i) { return i.kind === kind; });
+      if (!rows.length) { return; }
+      var h = document.createElement("div");
+      h.className = "digest-head"; h.textContent = KIND_TITLES[kind];
+      card.appendChild(h);
+      var ul = document.createElement("ul");
+      rows.forEach(function (i) {
+        var li = document.createElement("li");
+        // Urgency is written out, not only coloured, so it survives for every reader.
+        li.textContent = (i.urgency === "soon" ? "Soon: " : "") + i.text;
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+    });
+    if (d.unavailable.length) {
+      var u = document.createElement("div");
+      u.className = "meta";
+      u.textContent = "Could not read: " + d.unavailable.map(function (x) {
+        return x.section; }).join(", ") + ".";
+      card.appendChild(u);
+    }
+    var n = document.createElement("div");
+    n.className = "meta"; n.textContent = d.notice || "";
+    card.appendChild(n);
+    logEl.appendChild(card);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  $("digest").addEventListener("click", function () {
+    if (busy) { return; }
+    var waiting = add("bot", "Checking your record…");
+    busy = true; $("send").disabled = true; $("digest").disabled = true;
+    var mine = generation;
+    inflight = new AbortController();
+    fetch("/api/digest", { method: "POST", headers: headers(), body: "{}",
+                           signal: inflight.signal })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (d) { return { status: r.status, body: d }; });
+      })
+      .then(function (res) {
+        if (mine !== generation) { return; }
+        waiting.remove();
+        if (res.status === 200 && res.body.items) { showDigest(res.body); }
+        else { add("bot err", res.body.message || "Couldn't build your digest."); }
+      })
+      .catch(function () {
+        if (mine !== generation) { return; }
+        waiting.remove();
+        add("bot err", "Couldn't reach the assistant. Check your connection.");
+      })
+      .then(function () {
+        if (mine !== generation) { return; }
+        inflight = null; busy = false;
+        $("send").disabled = false; $("digest").disabled = false;
+      });
+  });
+
   $("new").addEventListener("click", function () {
     if (sessionId) {
       fetch("/api/reset", { method: "POST", headers: headers(),
                             body: JSON.stringify({ session_id: sessionId }) })
         .catch(function () {});
     }
-    sessionId = null;
+    endConversation();
     logEl.textContent = "";
     add("bot", "New chat. What would you like to know?");
   });
@@ -163,8 +242,10 @@
     add("me", q);
     var waiting = add("bot", "Thinking…");
     busy = true; $("send").disabled = true;
+    var mine = generation;
+    inflight = new AbortController();
 
-    fetch("/api/chat", { method: "POST", headers: headers(),
+    fetch("/api/chat", { method: "POST", headers: headers(), signal: inflight.signal,
                          body: JSON.stringify({ message: q, session_id: sessionId }) })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (data) {
@@ -172,6 +253,7 @@
         });
       })
       .then(function (res) {
+        if (mine !== generation) { return; }
         waiting.remove();
         if (res.status === 200) {
           sessionId = res.data.session_id;
@@ -185,9 +267,13 @@
         }
       })
       .catch(function () {
+        if (mine !== generation) { return; }
         waiting.remove();
         add("bot err", "Couldn't reach the assistant. Check your connection.");
       })
-      .then(function () { busy = false; $("send").disabled = false; $("q").focus(); });
+      .then(function () {
+        if (mine !== generation) { return; }
+        inflight = null; busy = false; $("send").disabled = false; $("q").focus();
+      });
   });
 })();

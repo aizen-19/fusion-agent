@@ -6,6 +6,7 @@ of mixing their sessions up.
 """
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import logging
 import time
@@ -45,12 +46,42 @@ def _server_message(payload: Any) -> str:
     return ""
 
 
+class _NoCookies(http.cookiejar.CookiePolicy):
+    """Accept no cookie and send none. One client serves every student, so a cookie the ERP
+    set for one student's request must never ride along on the next student's."""
+    netscape = True
+    rfc2965 = hide_cookie2 = False
+
+    def set_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+    def return_ok(self, cookie: http.cookiejar.Cookie, request: Any) -> bool:
+        return False
+
+    def domain_return_ok(self, domain: str, request: Any) -> bool:
+        return False
+
+    def path_return_ok(self, path: str, request: Any) -> bool:
+        return False
+
+
 class ErpClient:
     def __init__(self, settings: Settings, session: requests.Session | None = None,
                  sleep: Callable[[float], None] = time.sleep):
         self._settings = settings
         self._session = session or requests.Session()
+        self._session.cookies.set_policy(_NoCookies())
         self._sleep = sleep
+
+    def reachable(self) -> bool:
+        """True if the ERP answers at all (any status). No token, no student data."""
+        try:
+            response = self._session.get(self._settings.erp_base_url + "/", timeout=3,
+                                         allow_redirects=False)
+            response.close()
+            return True
+        except requests.RequestException:
+            return False
 
     def get_json(self, path: str, token: str,
                  params: Mapping[str, str] | None = None) -> Any:
