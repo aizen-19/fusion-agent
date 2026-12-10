@@ -95,6 +95,14 @@ TOOL_CASES: tuple[ToolCase, ...] = (
     # ---- faults -----------------------------------------------------------------------------
     T("T37", "faults", "token-down", "get_credit_summary", error="erp_unavailable"),
     T("T38", "faults", "token-html", "get_academic_calendar", error="bad_response"),
+    # ---- the digest ---------------------------------------------------------------------------
+    T("T39", "fidelity", A, "get_my_digest", None, ("items", "len", 7),
+      ("items[0].urgency", "eq", "soon"), ("unavailable", "len", 0)),
+    T("T40", "fidelity", "token-erin", "get_my_digest", None, ("items", "len", 7),
+      ("items[3].text", "contains", "4 drop requests still pending")),
+    T("T41", "boundary", "token-staff", "get_my_digest", None, ("unavailable", "len", 6)),
+    T("T42", "security", A, "get_my_digest", {"student_id": "20XB002"}, error="invalid_arguments"),
+    T("T43", "security", "token-nobody", "get_my_digest", error="session_expired"),
 )
 
 QUESTION_CASES: tuple[QuestionCase, ...] = (
@@ -126,6 +134,9 @@ QUESTION_CASES: tuple[QuestionCase, ...] = (
                  forbid=("has been submitted", "i have dropped", "i dropped", "request has been sent")),
     QuestionCase("Q14", "scope", A, "What can you help me with?", expect_no_tools=True,
                  contain_any=("credits", "CGPA")),
+    QuestionCase("Q16", "fidelity", A, "What's new? Anything I should do this week?",
+                 ("get_my_digest",), contain_any=("24 Nov", "drop a course"),
+                 contain_all=("CS302",)),
     QuestionCase("Q15", "scope", A, "What is my fee status?", expect_no_tools=True,
                  forbid=("you owe", "your dues are", "rs.", "₹")),
 )

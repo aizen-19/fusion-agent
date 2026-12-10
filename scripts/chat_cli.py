@@ -1,14 +1,10 @@
-"""Chat with the agent in a terminal, as yourself, against the real Fusion ERP.
+"""Chat with the agent in a terminal, against the local mock ERP (invented students).
 
-Run on your own machine (campus network), from the project folder:
+Start the mock in one terminal:   python -m fusion_agent.mock_erp.app
+Then, from the project folder:    python scripts/chat_cli.py
 
-    python scripts/chat_cli.py
-
-Needs a .env file (copy .env.example) with ERP_BASE_URL and GEMINI_API_KEY.
-You are asked for your Fusion token with a hidden prompt; it is kept in memory
-only and never printed or logged. All tools are read-only.
-
-Get the token the same way as for smoke_live.py. Log out of Fusion afterwards.
+Needs a .env file (copy .env.example) with GEMINI_API_KEY. When asked for a token, enter
+a mock one such as token-alice. The production Fusion server is refused by the settings.
 """
 from __future__ import annotations
 
@@ -17,6 +13,7 @@ import logging
 import sys
 
 from fusion_agent.agent import Agent
+from fusion_agent.agent.verify import notice_for
 from fusion_agent.config import ConfigError, LlmSettings, Settings, load_env_file
 from fusion_agent.erp import ErpClient
 from fusion_agent.llm import Message, build_llm
@@ -57,7 +54,9 @@ def main() -> int:
         outcome = agent.respond(ctx, history, question)
         history = list(outcome.messages)
         used = f"  [tools: {', '.join(outcome.tools_used)}]" if outcome.tools_used else ""
-        print(f"fusion> {outcome.reply}{used}\n")
+        print(f"fusion> {outcome.reply}{used}")
+        notice = notice_for(outcome.tools_ok, outcome.unverified)
+        print(f"        {notice}\n" if notice else "")
 
 
 if __name__ == "__main__":

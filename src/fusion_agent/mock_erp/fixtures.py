@@ -53,15 +53,44 @@ BOB = {
     ],
 }
 
+# An M.Tech student: the ERP blocks PG/PhD from the request-status and pre-registration pages.
+CARA = {
+    "programme_category": "PG",
+    "semesters": [semester(1, _plain("XC1", [4, 4, 4, 4])), semester(2, _plain("XC2", [4, 4, 4]))],
+}
+
+# Near graduation: semesters 1-7 done, semester 8 under way.
+DAVE = {
+    "programme_category": "UG",
+    "semesters": [semester(n, _plain(f"XD{n}", [6, 5, 5, 5])) for n in range(1, 8)]
+    + [semester(8, [course("XD801", 4, "—")], registered_only=True)],
+}
+
+# Early semester with many requests open at once.
+ERIN = {
+    "programme_category": "UG",
+    "semesters": [semester(1, _plain("XE1", [6, 4, 4, 4])), semester(2, _plain("XE2", [4, 4, 4, 4]))],
+}
+
 PROFILES: dict[str, dict[str, Any] | None] = {
+    "token-dave": DAVE,
+    "token-erin": ERIN,
     "token-alice": ALICE,
     "token-bob": BOB,
+    "token-pg": CARA,
     "token-staff": None,  # a signed-in user with no student record
 }
 
 
 # What /api/auth/me, /api/profile/ and the notification count return per token.
 IDENTITIES: dict[str, dict[str, Any]] = {
+    # Behaves like a student for sign-in checks; its special behaviour is on other endpoints.
+    "token-flaky": {
+        "name": "Flaky Example", "roll_no": "20XF004", "designation_info": [],
+        "last_selected_role": "student", "user_type": "student",
+        "department": "CSE", "semester_no": 5, "programme_type": "UG", "unread": 0,
+        "about_me": "",
+    },
     "token-alice": {
         "name": "Alice Example", "roll_no": "20XA001", "designation_info": [],
         "last_selected_role": "student", "user_type": "student",
@@ -73,6 +102,24 @@ IDENTITIES: dict[str, dict[str, Any]] = {
         "name": "Bob Example", "roll_no": "20XB002", "designation_info": [],
         "last_selected_role": "student", "user_type": "student",
         "department": "ECE", "semester_no": 3, "programme_type": "UG", "unread": 0,
+        "about_me": "",
+    },
+    "token-pg": {
+        "name": "Cara Example", "roll_no": "24XC003", "designation_info": [],
+        "last_selected_role": "student", "user_type": "student",
+        "department": "CSE", "semester_no": 3, "programme_type": "PG", "unread": 0,
+        "about_me": "",
+    },
+    "token-dave": {
+        "name": "Dave Example", "roll_no": "19XD005", "designation_info": [],
+        "last_selected_role": "student", "user_type": "student",
+        "department": "ME", "semester_no": 8, "programme_type": "UG", "unread": 1,
+        "about_me": "",
+    },
+    "token-erin": {
+        "name": "Erin Example", "roll_no": "26XE006", "designation_info": [],
+        "last_selected_role": "student", "user_type": "student",
+        "department": "ECE", "semester_no": 3, "programme_type": "UG", "unread": 12,
         "about_me": "",
     },
     "token-staff": {
@@ -95,10 +142,16 @@ RESULT_ROWS: dict[str, dict[int, tuple[str, float, float, float, float] | None]]
         4: ("Even Semester", 0.0, 0.0, 23, 80),   # not announced
     },
     "token-bob": {1: ("Odd Semester", 0.0, 0.0, 10, 10), 2: ("Even Semester", 0.0, 0.0, 11, 21)},
+    "token-pg": {1: ("Odd Semester", 8.0, 8.0, 16, 16), 2: ("Even Semester", 8.5, 8.21, 12, 28)},
+    "token-dave": {n: ("Odd Semester" if n % 2 else "Even Semester", 8.0, 8.0, 21, 21 * n)
+                   for n in range(1, 8)},
+    "token-erin": {1: ("Odd Semester", 7.5, 7.5, 18, 18), 2: ("Even Semester", 7.9, 7.7, 16, 34)},
     "token-staff": {},
 }
 RESULT_ANNOUNCED: dict[str, set[int]] = {"token-alice": {1, 2, 3}, "token-bob": set(),
-                                         "token-staff": set()}
+                                         "token-pg": {1, 2}, "token-staff": set(),
+                                         "token-dave": set(range(1, 8)),
+                                         "token-erin": {1, 2}}
 
 # Drop requests received by the mock. Tests read and clear this.
 SUBMITTED_DROPS: list[dict[str, Any]] = []
@@ -125,6 +178,12 @@ DROPPABLE: dict[str, list[dict[str, Any]]] = {
 # Current-semester registrations (the real serializer returns every column; the extra
 # keys here prove the tool drops them). token-staff is not a student: the mock answers 403.
 REGISTRATIONS: dict[str, dict[str, Any]] = {
+    "token-dave": {"sem_no": 8, "semester_type": "Even Semester", "reg_data": [
+        {"course_id": {"code": "ME801", "name": "Project", "credit": 1, "syllabus": "x"},
+         "semester_type": "Even Semester", "replaced_by": []}]},
+    "token-erin": {"sem_no": 3, "semester_type": "Odd Semester", "reg_data": [
+        {"course_id": {"code": "EC211", "name": "Circuits", "credit": 4, "syllabus": "x"},
+         "semester_type": "Odd Semester", "replaced_by": []}]},
     "token-alice": {"sem_no": 5, "semester_type": "Odd Semester", "reg_data": [
         {"course_id": {"code": "CS301", "name": "Operating Systems", "credit": 4, "syllabus": "long text", "percent_quiz_1": 10}, "semester_type": "Odd Semester", "replaced_by": []},
         {"course_id": {"code": "CS302", "name": "Databases", "credit": 4, "syllabus": "long text", "percent_quiz_1": 10}, "semester_type": "Odd Semester", "replaced_by": []},
@@ -149,6 +208,13 @@ CALENDAR_EVENTS: list[dict[str, Any]] = [
 
 # Course-change requests per token. A token missing here has none (an empty list).
 DROP_REQUESTS: dict[str, list[dict[str, Any]]] = {
+    "token-erin": [
+        {"id": 21 + i, "slot": f"Elective {i}", "semester": 3, "course": f"EX30{i}",
+         "course_name": f"Elective course {i}", "status": "PENDING",
+         "academic_year": "2026-27", "semester_type": "Odd Semester",
+         "created_at": "2026-12-01T10:00:00+05:30", "processed_at": None}
+        for i in range(1, 5)
+    ],
     "token-alice": [
         {"id": 7, "slot": "Professional Elective 1", "semester": 5, "course": "CS302",
          "course_name": "Databases", "status": "PENDING", "academic_year": "2026-27",

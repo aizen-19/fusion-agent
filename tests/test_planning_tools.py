@@ -9,6 +9,7 @@ from fusion_agent.tools.planning import (
     GET_GRADUATION_OUTLOOK,
     GET_UPCOMING_DEADLINES,
     PLAN_CGPA_TARGET,
+    _split,
     required_average_spi,
 )
 
@@ -92,6 +93,33 @@ def test_outlook_errors_are_plain(ctx_for) -> None:
     assert GET_GRADUATION_OUTLOOK.run(ctx_for("token-alice"), {"x": 1}).error == "invalid_arguments"
 
 
+def test_normal_student_has_no_warning(ctx_for) -> None:
+    data = GET_GRADUATION_OUTLOOK.run(ctx_today(ctx_for), {}).data
+    assert data is not None and "warnings" not in data
+
+
+def test_split_past_semester_eight_gives_no_confident_maths() -> None:
+    out = _split(9, 20.0, 10.0)
+    assert "semesters_after_current" not in out and "average_credits_per_remaining_semester" not in out
+    assert "past the standard 8" in out["warnings"][0]
+
+
+def test_split_in_semester_eight_with_credits_left_warns() -> None:
+    out = _split(8, 30.0, 20.0)
+    assert out["semesters_after_current"] == 0 and "average_credits_per_remaining_semester" not in out
+    assert "last on the standard plan" in out["warnings"][0]
+
+
+def test_split_in_semester_eight_with_nothing_left_is_clean() -> None:
+    assert "warnings" not in _split(8, 20.0, 20.0)
+
+
+def test_split_warns_when_the_load_looks_too_high() -> None:
+    out = _split(2, 200.0, 20.0)                      # 180 over 6 semesters = 30: not yet
+    assert "warnings" not in out
+    assert "warnings" in _split(2, 202.0, 20.0)       # 182 / 6 -> 31
+
+
 # ---- deadlines -----------------------------------------------------------------------
 
 def test_deadlines_mark_ongoing_and_upcoming_with_day_counts(ctx_for) -> None:
@@ -127,3 +155,31 @@ def test_deadline_days_must_be_a_sane_whole_number(ctx_for, days) -> None:
 def test_deadline_outage_and_role(ctx_for) -> None:
     assert GET_UPCOMING_DEADLINES.run(ctx_for("token-down"), {}).error == "erp_unavailable"
     assert GET_UPCOMING_DEADLINES.run(ctx_for("token-staff"), {}).error == "not_permitted"
+
+
+# ---- review finding 13: a refused optional lookup must not end the whole answer -----------
+
+def test_outlook_for_a_pg_student_answers_despite_blocked_lookups(ctx_for) -> None:
+    # The ERP blocks pre-registration for PG/PhD (403). That part is optional.
+    result = GET_GRADUATION_OUTLOOK.run(ctx_today(ctx_for, "token-pg"), {})
+    assert result.ok and result.data is not None
+    assert result.data["programme_category"] == "PG"
+    assert "pre_registration_done" not in result.data       # skipped, not invented
+    assert "semester-by-semester split" in result.data["note"]
+
+
+@pytest.mark.parametrize("failure", ["ErpForbidden", "ErpRejected", "ErpNotFound",
+                                     "ErpUnavailable", "ErpBadResponse"])
+def test_every_kind_of_optional_failure_is_skipped(ctx_for, failure) -> None:
+    from fusion_agent import erp
+    from fusion_agent.tools.base import Tool, ToolResult
+    from fusion_agent.tools.planning import _soft
+
+    exc = getattr(erp, failure)
+    broken = Tool(name="x", description="x", input_schema={"type": "object", "properties": {}},
+                  handler=lambda c, a: (_ for _ in ()).throw(
+                      exc("nope") if failure == "ErpRejected" else exc()))
+    assert _soft(ctx_for("token-alice"), broken) is None
+    ok = Tool(name="y", description="y", input_schema={"type": "object", "properties": {}},
+              handler=lambda c, a: ToolResult.success({"a": 1}))
+    assert _soft(ctx_for("token-alice"), ok) == {"a": 1}

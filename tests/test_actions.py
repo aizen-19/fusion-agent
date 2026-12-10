@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from examples.confirm_before_act.course_drop import ACTIONS_PROMPT, PROPOSE_DROP, demo_registry
 from flask.testing import FlaskClient
 
 from fusion_agent.agent import Agent
@@ -14,7 +15,6 @@ from fusion_agent.llm import LlmTurn, Message, ToolCall
 from fusion_agent.llm.scripted import ScriptedLlm
 from fusion_agent.mock_erp.fixtures import SUBMITTED_DROPS
 from fusion_agent.tools import ToolContext, default_registry
-from fusion_agent.tools.actions import ACTIONS_PROMPT, PROPOSE_DROP
 from fusion_agent.web import create_app
 from fusion_agent.web.sessions import SessionStore
 
@@ -43,7 +43,7 @@ def say(text: str) -> Callable[[Sequence[Message]], LlmTurn]:
 
 def client_for(erp: ErpClient, steps: list[Any], *, actions: bool = True,
                store: SessionStore | None = None) -> FlaskClient:
-    registry = default_registry(enable_actions=actions)
+    registry = demo_registry() if actions else default_registry()
     agent = Agent(ScriptedLlm(steps), registry)
     return create_app(erp=erp, agent=agent, registry=registry, sessions=store).test_client()
 
@@ -97,7 +97,7 @@ def test_pg_phd_and_staff_cannot_even_propose(erp: ErpClient) -> None:
 
 
 def test_the_executor_is_invisible_and_uncallable_by_the_model(erp: ErpClient) -> None:
-    registry = default_registry(enable_actions=True)
+    registry = demo_registry()
     assert "submit_course_drop" not in registry.names()
     assert "submit_course_drop" not in str(registry.specs())
     assert registry.run("submit_course_drop", ctx(erp), {"registration_id": 102}
@@ -205,7 +205,7 @@ def test_client_cannot_change_what_gets_sent(erp: ErpClient) -> None:
 
 def test_when_fusion_does_not_answer_the_write_is_sent_once_not_retried(
         erp: ErpClient, sleeps: list[float]) -> None:
-    result = default_registry(enable_actions=True).execute_action(
+    result = demo_registry().execute_action(
         "submit_course_drop", ToolContext(erp=erp, token="token-down"), {"registration_id": 102})
     assert result.error == "erp_unavailable"
     assert not sleeps and not SUBMITTED_DROPS  # one attempt only: no repeat of a possible write
@@ -253,7 +253,7 @@ def test_ui_has_confirm_and_cancel_and_stays_safe() -> None:
 
 def test_a_201_created_answer_counts_as_success_and_the_ids_are_the_callers_own(
         erp: ErpClient) -> None:
-    registry = default_registry(enable_actions=True)
+    registry = demo_registry()
     done = registry.execute_action("submit_course_drop", ctx(erp), {"registration_id": 102})
     assert done.ok and done.data is not None and done.data["status"] == "pending"
     # Another student's registration id is refused by the ERP itself (belt and braces).
@@ -262,7 +262,7 @@ def test_a_201_created_answer_counts_as_success_and_the_ids_are_the_callers_own(
 
 
 def test_a_duplicate_request_is_a_plain_rejection_not_an_unknown_outcome(erp: ErpClient) -> None:
-    registry = default_registry(enable_actions=True)
+    registry = demo_registry()
     registry.execute_action("submit_course_drop", ctx(erp), {"registration_id": 102})
     again = registry.execute_action("submit_course_drop", ctx(erp), {"registration_id": 102})
     assert again.error == "rejected" and "already pending" in str(again.message)

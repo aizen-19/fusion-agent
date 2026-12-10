@@ -111,7 +111,7 @@ def test_registry_lookup_and_unknown_tool(ctx_for) -> None:
         "get_upcoming_deadlines", "plan_cgpa_target",
         "get_credit_summary", "get_my_account", "get_my_completed_courses", "get_my_cgpa", "get_my_profile_summary",
         "get_my_registered_courses", "get_my_spi_history",
-        "get_unread_notification_count"])
+        "get_unread_notification_count", "get_my_digest"])
     assert registry.run("get_credit_summary", ctx_for("token-alice"), {}).ok
     missing = registry.run("delete_everything", ctx_for("token-alice"), {})
     assert not missing.ok and missing.error == "unknown_tool"

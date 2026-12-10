@@ -9,7 +9,7 @@ from fusion_agent.web.wsgi import create
 
 def _start_mock() -> None:
     """--mock: run the invented ERP inside this process and point the agent at it.
-    Turns on the confirm-before-act demo. Nothing here can reach the real ERP."""
+    Read-only tools only. Nothing here can reach the real ERP."""
     import threading
 
     from werkzeug.serving import make_server
@@ -20,7 +20,6 @@ def _start_mock() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     os.environ["ERP_BASE_URL"] = f"http://127.0.0.1:{server.server_port}"
     os.environ["ERP_ALLOW_INSECURE_HTTP"] = "1"
-    os.environ["ENABLE_WRITE_TOOLS"] = "1"
     print("MOCK MODE: invented students, nothing touches the real Fusion.")
     print("Sign in with token  token-alice  (or token-bob).")
 

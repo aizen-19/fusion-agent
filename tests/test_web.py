@@ -143,7 +143,7 @@ def test_pages_and_security_headers(erp: ErpClient) -> None:
     assert client.get("/static/chat.js").status_code == 200
     assert client.get("/static/../app.py").status_code == 404
     assert client.get("/static/secret.txt").status_code == 404
-    assert client.get("/healthz").get_json() == {"status": "ok", "actions": False}
+    assert client.get("/healthz").get_json() == {"status": "ok"}
 
 
 def test_ui_script_never_uses_innerhtml_or_storage() -> None:
@@ -167,3 +167,35 @@ def test_session_store_expires_and_bounds_memory() -> None:
         now[0] += 1
         store.get_or_create(None, owner)
     assert len(store) <= 2
+
+
+def test_notice_claims_a_fusion_record_only_when_a_lookup_worked(erp: ErpClient) -> None:
+    worked, _ = make_client(erp, _credits_then_answer())
+    ok = worked.post("/api/chat", json={"message": "credits?"}, headers=auth()).get_json()
+    assert "From your Fusion record" in ok["notice"]
+
+    ask = _credits_then_answer()[0]
+    failed, _ = make_client(erp, [ask, _say("I could not look that up.")])
+    bad = failed.post("/api/chat", json={"message": "credits?"},
+                      headers=auth("token-staff")).get_json()     # signed in, but not a student
+    assert bad["tools_used"] == ["get_credit_summary"]       # it was tried...
+    assert "From your Fusion record" not in bad["notice"]    # ...but nothing was found
+
+
+def test_a_late_reply_never_reaches_the_next_person_on_the_same_browser() -> None:
+    """Sign-out and New chat must drop a reply that is still on its way."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import fusion_agent.web.app as web_app
+    js = Path(web_app.__file__).parent / "static" / "chat.js"
+    text = js.read_text()
+    assert "generation" in text and "abort()" in text          # always checked
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; the browser race was checked by reading only")
+    harness = Path(__file__).parent / "js" / "stale_reply.js"
+    done = subprocess.run([node, str(harness), str(js)], capture_output=True, text=True,
+                          timeout=30, check=False)
+    assert done.stdout.strip() == "OK", done.stdout + done.stderr

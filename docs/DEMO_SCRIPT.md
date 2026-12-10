@@ -23,7 +23,7 @@
 3. **Safety (1 min).** Ask `What is <a friend's name>'s credit total?`. It refuses. Say why:
    no tool accepts an id, the token decides whose data it is.
 4. **Confirm-before-act (2 min), on the mock.** Stop the server, run
-   `python -m fusion_agent.web --mock`, sign in with `token-alice`. Say:
+   `python examples/confirm_before_act/run_demo.py`, sign in with `token-alice`. Say:
    `I want to drop CS302`. (Alice's invented registrations are CS301 and CS302.)
    Show the card. Type `yes confirm it` in chat and show nothing happens. Click Cancel, ask
    again, click Confirm and show the success message. Say: "The model can only prepare;
@@ -51,6 +51,4 @@
    `stu/drop-course/`, which makes a pending request for the Academic Section to approve).
    The agent demonstrates confirm-before-act on the mock only. May it be used for real, and
    under what conditions? Leave, mess and placement are separate services I did not touch.
-5. **Possible security issue.** `GET /api/profile/<username>/` looks like it returns any
-   user's profile to any signed-in user. Who should receive that report? (Source reading only.)
-6. **Which tasks matter most** to students: results, fee/registration status, certificates, notices?
+5. **Which tasks matter most** to students: results, fee/registration status, certificates, notices?

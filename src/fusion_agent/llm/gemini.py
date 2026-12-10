@@ -5,6 +5,7 @@ sent in a header, kept out of `repr`, and never placed in an exception.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -14,12 +15,13 @@ from typing import Any
 import requests
 
 from fusion_agent.llm.base import LlmError, LlmTurn, Message, ToolCall
+from fusion_agent.llm.http import MAX_BODY, error_text, post_json
 
 log = logging.getLogger("fusion_agent.llm")
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
-_MAX_BODY = 2_000_000
+_MAX_BODY = MAX_BODY
 _DROPPED_SCHEMA_KEYS = frozenset({"additionalProperties", "$schema"})
 
 
@@ -68,14 +70,6 @@ def _to_contents(messages: Sequence[Message]) -> list[dict[str, Any]]:
                 parts.append({"functionResponse": fr})
             contents.append({"role": "user", "parts": parts})
     return contents
-
-
-def _error_text(response: requests.Response) -> str:
-    try:
-        err = response.json().get("error", {})
-        return " ".join(str(err.get("message", "")).split())[:200]
-    except (ValueError, AttributeError):
-        return ""
 
 
 class GeminiClient:
@@ -127,47 +121,42 @@ class GeminiClient:
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
-        try:
-            response = self._session.post(self._url, headers=headers, json=body,
-                                          timeout=self._timeout)
-        except (requests.ConnectionError, requests.Timeout) as exc:
-            raise LlmError(
-                "unavailable",
-                f"Could not reach the model service ({type(exc).__name__}).") from None
-        except requests.RequestException as exc:
-            raise LlmError(
-                "unavailable", f"Model request failed ({type(exc).__name__}).") from None
-
-        status = response.status_code
+        status, raw = post_json(self._session, self._url, headers, body, self._timeout,
+                                what="model service")
         if status == 200:
-            if len(response.content) > _MAX_BODY:
-                raise LlmError("bad_response", "Model response too large.")
             try:
-                data = response.json()
+                data = json.loads(raw)
             except ValueError:
                 raise LlmError("bad_response", "Model did not return JSON.") from None
             if not isinstance(data, dict):
                 raise LlmError("bad_response", "Unexpected model response.")
             return data
 
-        detail = _error_text(response)
+        detail = error_text(raw)     # used to classify only; never shown or logged
         if status in (401, 403) or (status == 400 and "api key" in detail.lower()):
             raise LlmError("auth", "The model API key was rejected.")
         if status == 429:
             raise LlmError("rate_limited", "The model service is rate limiting requests.")
         if status >= 500:
             raise LlmError("unavailable", f"Model service error {status}.")
-        raise LlmError("bad_request", f"Model rejected the request ({status}): {detail}")
+        raise LlmError("bad_request", f"Model rejected the request ({status}).")
 
     @staticmethod
     def _parse(data: dict[str, Any]) -> LlmTurn:
         candidates = data.get("candidates") or []
+        if not isinstance(candidates, list) or (
+                candidates and not isinstance(candidates[0], dict)):
+            raise LlmError("bad_response", "The model's answer had an unexpected shape.")
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
             raise LlmError("blocked" if reason else "bad_response",
                            f"No answer from the model ({reason or 'empty'}).")
         candidate = candidates[0]
-        parts = (candidate.get("content") or {}).get("parts") or []
+        content = candidate.get("content") or {}
+        parts = content.get("parts") if isinstance(content, dict) else None
+        if parts is not None and not isinstance(parts, list):
+            raise LlmError("bad_response", "The model's answer had an unexpected shape.")
+        parts = parts or []
         if not parts:
             finish = candidate.get("finishReason", "")
             kind = "blocked" if finish in ("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT") \
@@ -182,8 +171,12 @@ class GeminiClient:
             fc = p.get("functionCall") if isinstance(p, dict) else None
             if isinstance(fc, dict) and isinstance(fc.get("name"), str):
                 args = fc.get("args")
+                if args is None:
+                    args = {}
+                if not isinstance(args, dict):
+                    raise LlmError("bad_response",
+                                   "A tool call from the model had unreadable arguments.")
                 call_id = fc.get("id")
-                calls.append(ToolCall(name=fc["name"],
-                                      args=args if isinstance(args, dict) else {},
+                calls.append(ToolCall(name=fc["name"], args=args,
                                       id=call_id if isinstance(call_id, str) else None))
         return LlmTurn(text=text, tool_calls=tuple(calls), raw=parts)

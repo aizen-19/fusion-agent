@@ -1,5 +1,10 @@
-# Production-style run. Secrets come from a .env file next to this one (never committed).
-# Real ERP only: no ENABLE_WRITE_TOOLS, no ERP_ALLOW_INSECURE_HTTP.
+# Production-style run. Secrets come from a .env file next to this one (never committed);
+# copy .env.example to .env first, or `docker compose config` fails.
+# Read-only tools only; the shipped build has no write tools.
+# NOT TESTED: the image has never been built. Smoke-test one mock chat before trusting it.
+# ERP_BASE_URL=http://127.0.0.1:8001 in .env points INSIDE this container, where no mock ERP
+# runs. Use a mock or sandbox ERP address reachable from the container, with
+# ERP_ALLOW_NON_LOCAL=1 for a non-loopback address (invented students only).
 services:
   fusion-agent:
     build: .
@@ -8,5 +13,7 @@ services:
       - "127.0.0.1:8000:8000"   # reachable only from this host; expose through an HTTPS proxy
     restart: unless-stopped
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

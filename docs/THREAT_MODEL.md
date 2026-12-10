@@ -39,7 +39,8 @@ no extra access of its own.
 | 10 | Model output used for XSS | Page sets text with `textContent` and builds bold/bullets from DOM nodes; strict CSP (no inline script) | `test_ui_script_never_uses_innerhtml_or_storage`, `test_pages_and_security_headers` |
 | 11 | Request redirected to another host (SSRF) | Client accepts only plain paths chosen by our code; full URLs refused; redirects not followed | `test_client.py` |
 | 12 | Flooding / cost abuse | 16 KB body cap, 2,000-char input cap, 20 requests/min per user, step and call limits per question | `test_rate_limit_...`, `test_oversized_...` |
-| 13 | Write tools reaching the real ERP by accident | `ENABLE_WRITE_TOOLS=1` refuses to start unless the ERP is the local mock | manual check in `docs/RUNBOOK.md` |
+| 13 | Write tools reaching the real ERP by accident | The shipped build has no write tool; the demo is in `examples/` and runs only against the in-process mock | `tests/test_shipped_build_is_read_only.py` |
+| 15 | Digest used to read more than the student's own record, or to run unattended | `POST /api/digest` reuses the same door (token check, lockout, quota, concurrency gate); it runs the existing own-data read tools with the caller's token, takes no input, uses fixed templates (no model sees the data), caches one answer per person for 30 s, and cannot run on a schedule because no token is stored | `tests/test_digest.py` |
 | 14 | Model outage or overload | Fallback models; friendly reply; no stack traces or provider text shown | `test_model_outage_is_a_friendly_answer_...` |
 
 ## Known gaps (be upfront about these)
@@ -55,16 +56,26 @@ no extra access of its own.
    on every request. The server warns if bound beyond localhost.
 4. **Memory-only sessions and rate limits.** One worker process only (the Dockerfile does
    this). A restart drops conversations. Scaling out needs a shared store (e.g. Redis).
-5. **Rate limiting is per user, not per IP.** Someone with many tokens is not slowed.
-6. **Token validity is learned from the first tool call.** A dead token still costs one model
-   call before the user hears "sign in again".
+5. **Rate limiting is per token, not per student.** Someone logged in on several devices has
+   several quotas. Failed sign-ins are limited per address (10 a minute), but on a campus that
+   puts many students behind one address, so that limit is deliberately loose.
+6. **A token is checked with Fusion before any model time is spent** (one cheap call, remembered
+   for 60 seconds). A token that Fusion later refuses has its stored conversations dropped. Up
+   to 60 seconds of an already-revoked token can still pass the door check; each lookup it then
+   makes is refused by Fusion itself.
 7. **Prompt injection is reduced, not eliminated.** The structural defences (read-only tools,
    no ids, human confirmation) matter more than the text filter.
-8. **Not yet run live:** the web page with Gemini against the real ERP end to end under load;
-   the Dockerfile has not been built.
-
-## Finding in the existing ERP (for its maintainers)
-
-`GET /api/profile/<username>/` (`globals/api/views.py`, `profile`) looks like it returns any
-user's profile to any signed-in user. Read from source only; not tested on the live site.
-The agent never builds that URL.
+8. **Not run at scale:** the web page with Gemini under load; the Dockerfile has not been built.
+   At most 6 questions run at once on one server; more get "busy, try again". One question has a
+   90 second deadline, checked between model calls and lookups, so a single slow model call can
+   still run past it up to the model timeout. A queue, shared state and load tests are needed
+   before any larger use.
+10. **The figure check only knows numbers.** It catches a figure that appears nowhere in this
+    conversation's results. It cannot tell a CGPA from an SPI that happens to share a value, or
+    two dates swapped for ones that both appear in the data. Official figures should be read
+    from the tool's own fields.
+11. **Fusion's own behaviour is untested.** Whether it sets cookies, how it treats token
+    revocation and how it rate limits have only been read about, not run. Cookies are refused by
+    the client either way.
+9. **Production is out of scope.** The settings refuse the production Fusion host; see
+   `docs/DECISION.md`.

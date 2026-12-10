@@ -98,6 +98,7 @@ def _preregistration(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 
 GET_PREREGISTRATION = Tool(
     name="get_my_preregistration",
+    ug_only=True,
     description=(
         "Get the signed-in student's PRE-registration choices for the upcoming (next) semester, "
         "grouped by slot, each with its priority rank (a slot can have several ranked choices; "

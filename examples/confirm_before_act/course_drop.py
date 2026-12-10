@@ -1,4 +1,4 @@
-"""Actions that change something in Fusion. MOCK ERP ONLY in this version.
+"""EXAMPLE, not part of the shipped build: a confirm-before-act course drop (MOCK ERP ONLY).
 
 Two halves, deliberately separate:
 
@@ -24,23 +24,24 @@ ERP without the ERP owners' agreement.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any
 
 from fusion_agent.erp import ErpBadResponse
 from fusion_agent.safe_text import clean_text
-from fusion_agent.tools.base import PendingAction, Tool, ToolContext, ToolResult
+from fusion_agent.tools import (
+    ActionExecutor,
+    PendingAction,
+    Tool,
+    ToolContext,
+    ToolRegistry,
+    ToolResult,
+    read_only_tools,
+)
 
 LIST_DROPPABLE_PATH = "/academic-procedures/api/stu/registrations_drop/"
 DROP_COURSE_PATH = "/academic-procedures/api/stu/drop-course/"
 MAX_REGISTRATIONS = 30
-
-
-@dataclass(frozen=True)
-class ActionExecutor:
-    name: str
-    run: Callable[[ToolContext, Mapping[str, Any]], ToolResult]
 
 
 def _droppable(ctx: ToolContext) -> list[dict[str, Any]]:
@@ -97,6 +98,7 @@ def _submit_drop(ctx: ToolContext, args: Mapping[str, Any]) -> ToolResult:
 
 PROPOSE_DROP = Tool(
     name="propose_course_drop",
+    ug_only=True,
     description=(
         "Prepare a request to DROP one of the signed-in student's registered courses. This "
         "does NOT submit anything: it shows the student a summary with a Confirm button, and "
@@ -125,3 +127,9 @@ still has to approve it. Never say it has been submitted, approved or sent. If t
 button. If they have not said which course, ask first. You cannot add courses, register, \
 or do anything else that changes Fusion.
 """
+
+
+def demo_registry() -> ToolRegistry:
+    """The read-only tools plus the proposal tool, with the executor held back for the
+    confirm endpoint. This is the only place a write path is assembled."""
+    return ToolRegistry([*read_only_tools(), PROPOSE_DROP], [SUBMIT_DROP])
